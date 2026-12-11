@@ -46,7 +46,7 @@ def initramfs(init, busybox):
     return gzip.compress(ram, mtime=0)
 
 
-def pack_v0(stock, ramdisk, kernel=None, extra_args=b' rdinit=/init konos_probe=1'):
+def pack_v0(stock, ramdisk, kernel=None, extra_args=b' rdinit=/init konos_probe=1', cmdline=None):
     """Repack a Kon-Tiki 2 legacy v0 boot image with a custom ramdisk and optional kernel payload."""
     ksize, _, rsize, _, second, _, _, page, version = struct.unpack_from('<9I', stock, 8)
     if stock[:8] != b'ANDROID!' or (page, version, rsize, second) != (4096, 0, 0, 0):
@@ -58,8 +58,7 @@ def pack_v0(stock, ramdisk, kernel=None, extra_args=b' rdinit=/init konos_probe=
             raise ValueError('missing stock kernel payload')
     if not kernel.startswith(b'\x1f\x8b'):
         raise ValueError('expected gzip-compressed kernel payload')
-    args = bytes(header[64:576]).split(b'\0', 1)[0]
-    args += extra_args
+    args = bytes(header[64:576]).split(b'\0', 1)[0] + extra_args if cmdline is None else cmdline
     if len(args) >= 512 or any(header[608:1632]):
         raise ValueError('unexpected stock command line layout')
     header[64:576] = args.ljust(512, b'\0')

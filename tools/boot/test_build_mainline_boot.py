@@ -2,7 +2,7 @@ import gzip
 import struct
 import unittest
 
-from build_mainline_boot import build_image_gz_dtb, validate_dtb, validate_image_gz
+from build_mainline_boot import MAINLINE_CMDLINE, build_image_gz_dtb, validate_dtb, validate_image_gz
 from build_ram_probe import pack_v0
 
 
@@ -41,8 +41,9 @@ class MainlineBootTest(unittest.TestCase):
         stock = bytes(hdr) + stock_kernel + b'\0' * (4096 - (len(stock_kernel) % 4096))
 
         payload = build_image_gz_dtb(fake_arm64_image_gz(), fake_dtb())
-        out = pack_v0(stock, b'', kernel=payload)
+        out = pack_v0(stock, b'', kernel=payload, cmdline=MAINLINE_CMDLINE)
         ksize, kaddr, rsize, _, _, _, _, page, ver = struct.unpack_from('<9I', out, 8)
         self.assertEqual((ksize, kaddr, rsize, page, ver), (len(payload), 32768, 0, 4096, 0))
         self.assertEqual(out[4096:4096 + len(payload)], payload)
-        self.assertIn(b'rdinit=/init konos_probe=1', out[:512])
+        self.assertEqual(out[64:576].split(b'\0', 1)[0], MAINLINE_CMDLINE)
+        self.assertNotIn(b'earlycon=msm_serial_dm', out[:576])

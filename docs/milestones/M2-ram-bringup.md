@@ -157,12 +157,26 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   `allnoconfig` выбрал `CONFIG_ARM64_VA_BITS_52=y` + `CONFIG_ARM64_LPA2=y`
   (в `arch/arm64/kernel/head.S` это паркует CPU без LPA2 в `wfe/wfi`) и
   отключил `CONFIG_RELOCATABLE`.
-- **Исправленный кандидат `v3` (пока только офлайн)**: в DTS узел
-  переименован в `splash_region@9d400000` (DTB SHA‑256:
-  `30dbd98f5af046c7026b04ac6832086620f0811602518b697865118f85b48258`),
-  а `tools/boot/mainline-probe.config` дополнен `CONFIG_ARM64_VA_BITS_48=y`,
-  `CONFIG_RELOCATABLE=y` и `CONFIG_ARM64_ERRATUM_843419=y` (`CONFIG_ARM64_LPA2`
-  выключен). Образ `v3` ещё не отправлялся на устройство.
+- **VERIFIED_DEVICE** (проба `mainline-boot-v3`, 21:12:00–21:14:49 UTC):
+  `fastboot boot` образа `05bd1dc7f3655e57865e59d8c356ba9ddbd5498ac5608559e95ecc7a26db1784`
+  (4 112 384 B, DTB `30dbd98f5af046c7026b04ac6832086620f0811602518b697865118f85b48258`
+  с `splash_region@9d400000`, `VA_BITS_48`, `RELOCATABLE`) прошёл `Sending` и
+  `Booting` → `OKAY`, exit 0, но спустя ~140 s на USB не появились ни
+  `1d6b:0104`, ни Android. После ручного сброса (~20 s Power) устройство
+  вернулось в Android `13752` (`sys.boot_completed=1`, uptime `236.55 s`,
+  `/sys/fs/pstore` пуст).
+- **VERIFIED_SOURCE** (причина зависания `v3` в `drivers/tty/serial/msm_serial.c`
+  и `build_mainline_boot.py`): в заголовок образа `v3` переносилась стоковая
+  cmdline с `earlycon=msm_serial_dm,0xc170000` (сама ABL её не добавляет),
+  а при `CONFIG_SERIAL_MSM_CONSOLE=y` `__msm_console_write` на раннем
+  `parse_early_param()` бесконечно ждёт `while (!(msm_read(port, MSM_UART_SR) & MSM_UART_SR_TX_READY)) cpu_relax()`,
+  если контроллер UART2 не тактирован; к тому же `CONFIG_PANIC_TIMEOUT=0`
+  не давал перезагрузки при панике.
+- **Кандидат `v4` (пока только офлайн)**: в `tools/boot/mainline-probe.config`
+  отключён `CONFIG_SERIAL_MSM` и задан `CONFIG_PANIC_TIMEOUT=10`;
+  `tools/boot/build_mainline_boot.py` теперь ставит чистую cmdline
+  `rdinit=/init konos_probe=1 clk_ignore_unused pd_ignore_unused panic=10`
+  без `earlycon=msm_serial_dm`. Образ `v4` ещё не отправлялся на устройство.
 
 ## Следующая ступень — Debian 13 ARM64
 
@@ -178,22 +192,22 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
 - **Host smoke — full system**: `dash`, `syscall-smoke`, ARM64 ELF loader
   и `libc.so.6` помещены во второй `newc` (kernel `gen_init_cpio -t 0`) и
   добавлены к встроенному initramfs. `tools/boot/mainline-probe.config`
-  содержит `70` активных опций (включая `ARM64_VA_BITS_48`, `RELOCATABLE`,
-  `ARM64_ERRATUM_843419`, `MULTIUSER`, `FUTEX`, `POWER_RESET_MSM`,
-  `HW_RANDOM`, `CRYPTO_DEV_QCOM_RNG`).
+  содержит `69` активных записей (включая `ARM64_VA_BITS_48`, `RELOCATABLE`,
+  `ARM64_ERRATUM_843419`, `PANIC_TIMEOUT=10`, `MULTIUSER`, `FUTEX`,
+  `POWER_RESET_MSM`, `HW_RANDOM`, `CRYPTO_DEV_QCOM_RNG`, без `SERIAL_MSM`).
   В `qemu-system-aarch64 -machine virt -cpu cortex-a53` с
   `rdinit=/debian-smoke` подтверждены `konos-debian13-dash-ok`,
   `konos-syscall-smoke-ok` и `konos-ram-probe-v1 pid=1 uid=0`
   (таймер 100 s `reboot: Restarting system` проверен на сборке `mainline-debian`,
   `Image.gz` `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`).
-  Актуальный `Image.gz` (`mainline-v3`):
-  `9b472af661bbd9bf64cbaf3a5f6183639d8be6ce5cac7446aad58b8597e44cf8`.
+  Актуальный `Image.gz` (`mainline-v4`):
+  `812611fe255eb0c7628c17758fbcd5cc8baf7294f3b6cdd53bfdc3a99ba50671`.
   `tools/boot/build_mainline_boot.py` упаковал `Image.gz-dtb`
-  (`4563dcdcbb82943a4c170cdcf8a4c9913f17a41d6fa3f947697e685291571950`)
-  в unsigned legacy v0 `konos-mainline-probe.img` (`mainline-boot-v3`,
-  `05bd1dc7f3655e57865e59d8c356ba9ddbd5498ac5608559e95ecc7a26db1784`,
-  4 112 384 B, `ramdisk=0`), проверенный `inspect_image.py` и `inspect_boot.py`;
-  логи `artifacts/analysis/m2/mainline-{debian,v2,v3}/virt*.log`.
+  (`5bbfde015c34e3987eb22cff504235f7c4bfc1a9e6b485fb82bc29e631cc0506`)
+  в unsigned legacy v0 `konos-mainline-probe.img` (`mainline-boot-v4`,
+  `a2827980a340555e9b56b894381be2f8eec06512b02fedafd66266b8e1d1470f`,
+  4 108 288 B, `ramdisk=0`), проверенный `inspect_image.py` и `inspect_boot.py`;
+  логи `artifacts/analysis/m2/mainline-{debian,v2,v3,v4}/virt*.log`.
 - После подтверждения `/init` и USB NCM на плате: повторить ARM64 shell и
   `getrandom`/futex на устройстве, затем SSH по ключу и APT. Для первого
   прогона на stock оставить BusyBox PID 1: штатному systemd/udev не хватает
@@ -228,7 +242,7 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
    `KCONFIG_ALLCONFIG=1 ARCH=arm64 LLVM=1` поверх `allnoconfig` с базой
    `tools/boot/mainline-probe.config` и `CONFIG_INITRAMFS_SOURCE=".../combined.cpio"`,
    затем `make ARCH=arm64 LLVM=1 Image.gz` (с фиксированными `KBUILD_BUILD_*`
-   для воспроизводимости; `Image.gz`: `9b472af661bbd9bf64cbaf3a5f6183639d8be6ce5cac7446aad58b8597e44cf8`).
+   для воспроизводимости; `Image.gz`: `812611fe255eb0c7628c17758fbcd5cc8baf7294f3b6cdd53bfdc3a99ba50671`).
 5. Проверка в QEMU:
    `qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 256M -display none -monitor none -serial file:virt.log -no-reboot -kernel Image.gz -append 'console=ttyAMA0 rdinit=/debian-smoke skip_initramfs konos_probe=1'`
    печатает `konos-debian13-dash-ok`, `konos-syscall-smoke-ok`, затем

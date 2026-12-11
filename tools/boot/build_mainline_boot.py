@@ -10,6 +10,9 @@ import zlib
 from build_ram_probe import STOCK, checked, pack_v0
 
 
+MAINLINE_CMDLINE = b'rdinit=/init konos_probe=1 clk_ignore_unused pd_ignore_unused panic=10'
+
+
 def validate_image_gz(data):
     """Verify gzip-compressed ARM64 Linux Image header and trailing-clean stream."""
     if not data.startswith(b'\x1f\x8b'):
@@ -54,7 +57,7 @@ def main():
         if ramdisk and not ramdisk.startswith(b'\x1f\x8b'):
             raise ValueError('external ramdisk must be gzip-compressed')
         payload = build_image_gz_dtb(image_gz, dtb)
-        boot_img = pack_v0(stock, ramdisk, kernel=payload)
+        boot_img = pack_v0(stock, ramdisk, kernel=payload, cmdline=MAINLINE_CMDLINE)
         args.output.mkdir(mode=0o700)
         for name, blob in (('Image.gz-dtb', payload), ('konos-mainline-probe.img', boot_img)):
             path = args.output / name
