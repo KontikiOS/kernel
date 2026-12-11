@@ -2,6 +2,8 @@
 /dts-v1/;
 
 #include "sdm636.dtsi"
+#include "pm660.dtsi"
+#include "pm660l.dtsi"
 
 / {
 	model = "ONYX BOOX Kon-Tiki 2 (offline review)";
@@ -31,10 +33,109 @@
 			no-map;
 		};
 	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-always-on;
+		regulator-boot-on;
+	};
 };
 
-/* USB stays off until the ONYX rail dependencies and VBUS are reviewed. */
-&usb3 { status = "disabled"; };
+/* Out of Kon-Tiki 2 visible RAM (ends at 0xfe9c0000); GPU stays disabled. */
+/delete-node/ &zap_shader_region;
+
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm660l-regulators";
+
+		vdd_s2-supply = <&vph_pwr>;
+		vdd_bob-supply = <&vph_pwr>;
+		vdd_l1_l9_l10-supply = <&vreg_s2b_1p05>;
+		vdd_l3_l5_l7_l8-supply = <&vreg_bob>;
+
+		vreg_s2b_1p05: s2 {
+			regulator-min-microvolt = <1050000>;
+			regulator-max-microvolt = <1050000>;
+			regulator-enable-ramp-delay = <200>;
+		};
+
+		/* Stock pm660l_l1: 0.800-0.925 V -> qusb_phy0 vdd-supply. */
+		vreg_l1b_0p925: l1 {
+			regulator-min-microvolt = <800000>;
+			regulator-max-microvolt = <925000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+
+		/* Stock pm660l_l7: 2.700-3.125 V -> qusb_phy0 vdda33-supply. */
+		vreg_l7b_3p125: l7 {
+			regulator-min-microvolt = <2700000>;
+			regulator-max-microvolt = <3125000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+
+		/* Stock pm660l_bob: 3.300-3.600 V (parent of pm660l l7 in RPM). */
+		vreg_bob: bob {
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3600000>;
+			regulator-enable-ramp-delay = <500>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,rpm-pm660-regulators";
+
+		vdd_s4-supply = <&vph_pwr>;
+		vdd_l8_l9_l10_l11_l12_l13_l14-supply = <&vreg_s4a_2p04>;
+
+		/* Stock pm660_s4: 1.805-2.040 V. */
+		vreg_s4a_2p04: s4 {
+			regulator-min-microvolt = <1805000>;
+			regulator-max-microvolt = <2040000>;
+			regulator-enable-ramp-delay = <200>;
+			regulator-always-on;
+		};
+
+		/* Stock pm660_l10: 1.780-1.950 V (proxy-consumer) -> qusb_phy0 vdda18. */
+		vreg_l10a_1p8: l10 {
+			regulator-min-microvolt = <1780000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-always-on;
+		};
+
+		/* Stock pm660_l13: 1.780-1.950 V (LPDDR4 rail, never turn off). */
+		vreg_l13a_1p8: l13 {
+			regulator-min-microvolt = <1780000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-boot-on;
+			regulator-always-on;
+		};
+	};
+};
+
+&qusb2phy0 {
+	status = "okay";
+
+	vdd-supply = <&vreg_l1b_0p925>;
+	vdda-pll-supply = <&vreg_l10a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l7b_3p125>;
+};
+
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb3_dwc3 {
+	maximum-speed = "high-speed";
+	phys = <&qusb2phy0>;
+	phy-names = "usb2-phy";
+	dr_mode = "peripheral";
+};
+
+&usb3_qmpphy { status = "disabled"; };
 &usb2 { status = "disabled"; };
 &sdhc_1 { status = "disabled"; };
 &sdhc_2 { status = "disabled"; };

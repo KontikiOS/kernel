@@ -122,16 +122,24 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   С текущим кабелем штатный UDC работает на `high-speed`, поэтому для
   первой пробы не требуется включать SuperSpeed.
 - **Offline review, не образ для устройства**: `tools/boot/sdm636-onyx-kontiki2-review.dts`
-  собран препроцессором Clang и DTC 1.7.0 на базе `sdm636.dtsi` v6.12.
-  DTB SHA‑256: `f597362090eb42c739c88d4d6edc2401ebba9edb18deae553460d37105e9c84c`.
-  В выходном DTB проверены девять отключённых узлов (в том числе оба USB,
-  оба MMC и дисплей) и 16 непересекающихся фиксированных резерваций,
-  которые покрывают все десять фиксированных диапазонов stock live DT.
-  Наследуемый GPU carveout выходит за пределы видимой Android RAM и пока
-  не признан применимым. DTC предупреждает о `/memory` без unit address:
-  это намеренно сохранённая форма OTA с нулевым `reg`. Не проверено, что
-  ABL заполнит её для нового DTB. Дальше — свести наследуемые резервы с
-  ONYX и проверить питание USB; в Fastboot эту сборку не отправляли.
+  собран препроцессором Clang и DTC 1.7.0 на базе `sdm636.dtsi`,
+  `pm660.dtsi` и `pm660l.dtsi` v6.12.
+  DTB SHA‑256: `540b81912a61306a84d08fe6b062c453b2a051204effe23316c09bfeab1f84f8`.
+  Удалён наследуемый `zap_shader_region` (`gpu@fed00000`, за пределами
+  видимой RAM `0xfe9c0000`); оставшиеся 15 `no-map` узлов образуют четыре
+  непересекающихся интервала внутри двух банков RAM и полностью покрывают
+  все 10 фиксированных диапазонов `stock-memory-v1.json`. Подключены
+  регуляторы `&rpm_requests` (`pm660l` `s2`/`l1`/`l7`/`bob`, `pm660`
+  `s4`/`l10`/`l13` с диапазонами из `stock.dts`; `l13` — `always-on`/
+  `boot-on` для LPDDR4), `&qusb2phy0` (`l1`/`l10`/`l7`) и `&usb3` /
+  `&usb3_dwc3` (`high-speed`, `dr_mode = "peripheral"`,
+  `qcom,select-utmi-as-pipe-clk`, без `extcon`, что в `dwc3-qcom.c`
+  включает `sw_vbus` override). Девять узлов (`usb3_qmpphy`, `usb2`,
+  `sdhc_1`, `sdhc_2`, `mdss`, `adreno_gpu`, `venus`, `remoteproc_mss`,
+  `adsp_pil`) оставлены `disabled`. DTC предупреждает о `/memory` без
+  unit address (сохранённая форма OTA/stock с нулевым `reg`) и о лишних
+  `#address-cells`/`#size-cells` в upstream `pm660.dtsi`.
+  Не проверено на устройстве: в Fastboot эту сборку ещё не отправляли.
 
 ## Следующая ступень — Debian 13 ARM64
 
@@ -140,21 +148,31 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   проверены, для usrmerge создан `lib -> usr/lib`. В `qemu-aarch64-static`
   11.1.4 из подписанного Artix-пакета `-L rootfs rootfs/usr/bin/dash -c …`
   запустил динамический ELF и выполнил shell-проверку. Тем же QEMU
-  проверены все 12 нужных апплетов BusyBox и синтаксис `/init`.
+  проверены все 12 нужных апплетов BusyBox, синтаксис `/init` и
+  freestanding AArch64 тест `tools/boot/syscall_smoke.c` (`getrandom(2)`
+  и `futex(2)` → `konos-syscall-smoke-ok`).
   Это не полноценный rootfs и не проверка syscalls на ядре 4.4.
-- **Host smoke — full system**: `dash`, ARM64 ELF loader и `libc.so.6`
-  помещены во второй `newc` (kernel `gen_init_cpio -t 0`) и добавлены к
-  встроенному initramfs. Конфиг дополнен `MULTIUSER` и `FUTEX`; отдельного
-  теста futex пока не было. `qemu-system-aarch64 -machine virt -cpu cortex-a53`
-  с `rdinit=/debian-smoke` напечатал `konos-debian13-dash-ok`, затем
-  `konos-ram-probe-v1 pid=1 uid=0`. Второй прогон с `-no-reboot` также
-  подтвердил таймер `/init`: `reboot: Restarting system`, QEMU exit 0.
-  SHA‑256 `Image.gz`:
-  `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`;
-  логи `artifacts/analysis/m2/mainline-debian.*/virt*.log`.
-- После подтверждения `/init` и диагностики: повторить ARM64 shell на
-  устройстве, затем `getrandom`/futex, SSH по ключу и APT. Для первого
-  прогона оставить BusyBox PID 1: штатному systemd/udev не хватает
+- **Host smoke — full system**: `dash`, `syscall-smoke`, ARM64 ELF loader
+  и `libc.so.6` помещены во второй `newc` (kernel `gen_init_cpio -t 0`) и
+  добавлены к встроенному initramfs. `tools/boot/mainline-probe.config`
+  дополнен `MULTIUSER`, `FUTEX`, `POWER_RESET_MSM`, `HW_RANDOM`, `CRYPTO`,
+  `CRYPTO_HW`, `CRYPTO_DEV_QCOM_RNG` (все 67 опций активны в `.config`).
+  В `qemu-system-aarch64 -machine virt -cpu cortex-a53` с
+  `rdinit=/debian-smoke` подтверждены `konos-debian13-dash-ok`,
+  `konos-syscall-smoke-ok` и `konos-ram-probe-v1 pid=1 uid=0`
+  (таймер 100 s `reboot: Restarting system` проверен на сборке `mainline-debian`,
+  `Image.gz` `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`).
+  Актуальный `Image.gz` (`mainline-v2`):
+  `4f012d381e3e73e276cb5d038c9de01a415529c980a879992c68bba977c83e64`.
+  `tools/boot/build_mainline_boot.py` упаковал `Image.gz-dtb`
+  (`df0d0c9b15f33c9add4dee0d96afc4dcb5b9e9cbe6526e6ef1d040c25597137f`)
+  в unsigned legacy v0 `konos-mainline-probe.img`
+  (`8b9dfd42e6d4b4b375e420ea2ec0c78a69caaa0246a7be8004b35e273a92cdad`,
+  4 096 000 B, `ramdisk=0`), проверенный `inspect_image.py` и `inspect_boot.py`;
+  логи `artifacts/analysis/m2/mainline-{debian,v2}/virt*.log`.
+- После подтверждения `/init` и USB NCM на плате: повторить ARM64 shell и
+  `getrandom`/futex на устройстве, затем SSH по ключу и APT. Для первого
+  прогона на stock оставить BusyBox PID 1: штатному systemd/udev не хватает
   DEVTMPFS и FHANDLE. Не использовать userdata как rootfs.
 
 ## Воспроизведение mainline на хосте
@@ -174,21 +192,25 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
      (`ce4c8688a1a3ea510186ba95aba74d4c49863094e47e1effc0b602839e840c04`),
      `libc6_2.41-12+deb13u5_arm64.deb`
      (`0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5`).
-3. Сборка initramfs-зонда и объединение с динамическим `dash` + `libc6`:
+3. Сборка initramfs-зонда и объединение с динамическим `dash` + `libc6` и
+   проверкой `getrandom`/`futex`:
    - `python3 tools/boot/build_ram_probe.py STOCK_BOOT BUSYBOX OUT_DIR` →
      `gzip -dc OUT_DIR/initramfs.cpio.gz > probe.cpio`;
+   - `clang --target=aarch64-linux-gnu -Os -ffreestanding -fno-stack-protector -nostdinc -nostdlib -static -fuse-ld=lld tools/boot/syscall_smoke.c -o syscall_smoke`;
    - второй архив `debian.cpio` собирается через `gen_init_cpio -t 0` из
-     `dash`, `ld-linux-aarch64.so.1`, `libc.so.6` и скрипта `/debian-smoke`,
-     после чего `cat probe.cpio debian.cpio > combined.cpio`.
+     `dash`, `syscall_smoke`, `ld-linux-aarch64.so.1`, `libc.so.6` и скрипта
+     `/debian-smoke`, после чего `cat probe.cpio debian.cpio > combined.cpio`.
 4. Конфигурация и сборка ядра:
    `KCONFIG_ALLCONFIG=1 ARCH=arm64 LLVM=1` поверх `allnoconfig` с базой
    `tools/boot/mainline-probe.config` и `CONFIG_INITRAMFS_SOURCE=".../combined.cpio"`,
    затем `make ARCH=arm64 LLVM=1 Image.gz` (с фиксированными `KBUILD_BUILD_*`
-   для воспроизводимости; `Image.gz` с `dash`: `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`).
+   для воспроизводимости; `Image.gz`: `4f012d381e3e73e276cb5d038c9de01a415529c980a879992c68bba977c83e64`).
 5. Проверка в QEMU:
-   `qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 256M -nographic -no-reboot -kernel Image.gz -append 'console=ttyAMA0 rdinit=/debian-smoke skip_initramfs konos_probe=1'`
-   печатает `konos-debian13-dash-ok`, затем `konos-ram-probe-v1 pid=1 uid=0`,
-   и после 100 s завершает работу по `reboot: Restarting system` (exit 0).
-6. Офлайн-сверка DT (`tools/boot/sdm636-onyx-kontiki2-review.dts`, не для платы):
+   `qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 256M -display none -monitor none -serial file:virt.log -no-reboot -kernel Image.gz -append 'console=ttyAMA0 rdinit=/debian-smoke skip_initramfs konos_probe=1'`
+   печатает `konos-debian13-dash-ok`, `konos-syscall-smoke-ok`, затем
+   `konos-ram-probe-v1 pid=1 uid=0` (автоперезагрузка через 100 s
+   проверена с `-no-reboot` на `mainline-debian`, exit 0).
+6. Сборка DTB (`tools/boot/sdm636-onyx-kontiki2-review.dts`) и legacy v0 образа:
    препроцессор `clang -E -nostdinc -undef -D__DTS__ -x assembler-with-cpp`
-   с `-I.../arch/arm64/boot/dts -I.../include`, затем `scripts/dtc/dtc -I dts -O dtb`.
+   с `-I.../arch/arm64/boot/dts -I.../include`, затем `scripts/dtc/dtc -I dts -O dtb`
+   и `python3 tools/boot/build_mainline_boot.py STOCK_BOOT Image.gz board.dtb OUT_DIR`.

@@ -46,19 +46,24 @@ def initramfs(init, busybox):
     return gzip.compress(ram, mtime=0)
 
 
-def pack(stock, ramdisk):
+def pack_v0(stock, ramdisk, kernel=None, extra_args=b' rdinit=/init konos_probe=1'):
+    """Repack a Kon-Tiki 2 legacy v0 boot image with a custom ramdisk and optional kernel payload."""
     ksize, _, rsize, _, second, _, _, page, version = struct.unpack_from('<9I', stock, 8)
     if stock[:8] != b'ANDROID!' or (page, version, rsize, second) != (4096, 0, 0, 0):
         raise ValueError('expected Kon-Tiki 2 legacy v0 stock boot')
     header = bytearray(stock[:page])
-    kernel = stock[page:page + ksize]
-    if len(kernel) != ksize or not kernel.startswith(b'\x1f\x8b'):
-        raise ValueError('missing stock kernel payload')
+    if kernel is None:
+        kernel = stock[page:page + ksize]
+        if len(kernel) != ksize:
+            raise ValueError('missing stock kernel payload')
+    if not kernel.startswith(b'\x1f\x8b'):
+        raise ValueError('expected gzip-compressed kernel payload')
     args = bytes(header[64:576]).split(b'\0', 1)[0]
-    args += b' rdinit=/init konos_probe=1'
+    args += extra_args
     if len(args) >= 512 or any(header[608:1632]):
         raise ValueError('unexpected stock command line layout')
     header[64:576] = args.ljust(512, b'\0')
+    struct.pack_into('<I', header, 8, len(kernel))
     struct.pack_into('<I', header, 16, len(ramdisk))
     # Legacy mkbootimg ID: hash each payload followed by its LE32 length.
     ident = hashlib.sha1()
@@ -66,8 +71,13 @@ def pack(stock, ramdisk):
         ident.update(blob)
         ident.update(struct.pack('<I', len(blob)))
     header[576:608] = ident.digest().ljust(32, b'\0')
-    # Deliberately omit the OEM signature for the different stock payload.
+    # Deliberately omit the OEM signature for the different payload.
     return header + pad(kernel, page) + pad(ramdisk, page)
+
+
+def pack(stock, ramdisk):
+    """Pack the stock Kon-Tiki 2 kernel with a new ramdisk."""
+    return pack_v0(stock, ramdisk)
 
 
 def main():
