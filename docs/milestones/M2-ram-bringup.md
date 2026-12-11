@@ -1,0 +1,194 @@
+# M2 — временный Linux на Kon‑Tiki 2
+
+**2026-12-11.** Владелец согласовал автономный `fastboot boot` из RAM
+на уже разблокированном экземпляре; запись flash не согласована. Magisk и
+EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
+
+## Контроль и построение
+
+- **VERIFIED_DEVICE**: повторный контроль, 18:50:58 UTC: оригинальный
+  `boot.img` из подписанного OTA проверен по SHA-256, ABL показал
+  `product=sdm660`, `unlocked=yes`. `fastboot boot` → оба `OKAY`, затем
+  Android (`sys.boot_completed=1`, прежняя сборка, uptime 19.70 s).
+  Приватный журнал `artifacts/analysis/m2/stock-control.*.log`.
+- **VERIFIED_SOURCE**: `tools/root/inspect_image.py` для обоих образов
+  подтвердил legacy v0, страницу 4096 B, kernel payload 12 965 103 B,
+  `second=0`; stock boot без ramdisk, stock recovery — gzip 6 277 699 B.
+  `tools/discovery/inspect_boot.py` извлёк Image (35 285 000 B) и один
+  DTB (300 808 B, SHA-256
+  `f41ce09a488883e0ec7df9433340e401c29bb9b4562c26edbe38330a796d4f12`).
+  В тестовый boot переносится оригинальный сжатый payload с этим DTB
+  без переупаковки ядра и без изменения аппаратных параметров DTB.
+  Payload boot и recovery совпадает побайтно (SHA‑256
+  `bc7a1e37daa492e6612fd1f15106054cc4f2f60adecb452cbf27470bbe3c86f2`);
+  распакованный Image: `13980d0b2c3922fd9cc726cb189173616e3c39f3305852d7212af331cb49a412`.
+- Статический BusyBox Debian 13 ARM64 `1:1.37.0-6+b9` получен из Debian
+  Archive. Для `InRelease` потребованы две валидные подписи (ключи stable
+  и trixie archive сверены с опубликованными fingerprint); отдельная
+  подпись неизвестного ключа не использовалась. Проверены SHA-256
+  `Packages.xz` из `Release` и `.deb` из списка пакетов, через `readelf`
+  проверены AArch64 и отсутствие `PT_INTERP`. Пакет:
+  `c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c`.
+- `python3 tools/boot/build_ram_probe.py STOCK_BOOT BUSYBOX NEW_OUTPUT_DIR`
+  проверяет хэши обоих входов и строит deterministic gzip/newc со
+  статическими `/dev/console`, `/dev/null`, `/init` и BusyBox. В заголовке
+  сохранены штатные адреса и cmdline, добавлены `rdinit=/init konos_probe=1`,
+  обновлены размер ramdisk и legacy ID. Образ unsigned; OEM подпись
+  другого payload не переносится. Контроль v1: SHA-256
+  `5ec1395e9f95b997bd17f2ad2e54cf42ae8142a24a6a38dc0c8de0e98670cbc1`.
+
+## Проверка `/init` и возврат
+
+- **VERIFIED_DEVICE**: в штатном ядре встроены gzip initrd, script binfmt,
+  DWC3/UDC (`a800000.dwc3`), configfs и USB NCM; `DEVTMPFS` выключен.
+- Подтверждение — USB-продукт `KonOS-RAM-Probe` и `konos-ram-probe-v1`,
+  `pid=1 uid=0` по HTTP `192.168.249.2:8080` на отдельной USB NCM-сети,
+  хост `.1/30`, без DNS, gateway и default route. Только статическая
+  диагностика, без root shell или доступа к дискам. `/init` запускает
+  автоматический reboot через 100 s; таймер не действует, если `/init`
+  не запустился. При зависании сначала штатный возврат, не повторять пробу.
+- `rdinit=/init` имеет эффект только если ABL передал initrd и ядро его
+  распаковало. В штатном Android ABL/DT передаёт `skip_initramfs`;
+  в [сопоставимом downstream 4.4](https://github.com/LineageOS/android_kernel_xiaomi_sdm660/blob/lineage-20/init/initramfs.c)
+  этот флаг пропускает внешнее initramfs. Это гипотеза для RAM-ветки,
+  а не вывод из самого `Booting OKAY`. Не менять AVB, ABL или подписи.
+
+### Результат первой RAM-пробы
+
+- **VERIFIED_DEVICE**, 18:53:59–18:54:34 UTC: один `fastboot boot` образа
+  v1, `Sending` и `Booting` → `OKAY`, exit 0. KonOS NCM не появился;
+  ADB подтвердил Android 3.3.2-mc (`sys.boot_completed=1`, uptime 19.82 s).
+  Это быстрее 100-секундного таймера `/init`. Приватный журнал:
+  `artifacts/analysis/m2/probe-v1-run.*.log`.
+- **VERIFIED_DEVICE**: после этой загрузки DT `chosen/bootargs` содержал
+  `konos_probe=1`, `rdinit=/init` и `skip_initramfs`. Разность
+  `linux,initrd-end` − `linux,initrd-start` равна **1 016 900 B**, точно
+  размеру ramdisk v1. Сохранены только разрешённые признаки и длина, не
+  полная cmdline и не физические адреса. ABL передал ядру параметры и
+  диапазон требуемой длины; содержимое RAM побайтно не считывалось.
+- **INFERRED**: основной блокер — политика `skip_initramfs`, а не отказ
+  загрузчика принять unsigned legacy v0. Не доказаны `/init`, NCM на
+  устройстве или root shell. Тот же image повторно не загружать. Дальше:
+  искать документированный RAM-режим с initrd или подготовить собственное
+  совместимое ядро/DT и проверить офлайн; механизмы проверки не обходить,
+  recovery BCB и разделы не писать.
+
+### Mainline: встроенный initramfs и привязка платы
+
+- **VERIFIED_SOURCE**: скачан `linux-6.12.tar.xz` с kernel.org, проверена
+  detached-подпись несжатого tar ключом из kernel.org WKD (Greg
+  Kroah-Hartman, `647F28654894E3BD457199BE38DBBDC86092693E`). Прямой
+  keyserver не дал пригодного keyring; архив до проверки не распаковывался.
+  SHA‑256 архива: `b1a2562be56e42afb3f8489d4c2a7ac472ac23098f1ef1c1e40da601f54625eb`.
+  Точное соответствующее дерево ONYX 4.4.194 не найдено. Отдельный штатный
+  `fastboot boot` в recovery-режиме с внешним образом не подтверждён.
+- **Host smoke — full system**: `ARCH=arm64 LLVM=1`, `allnoconfig` с
+  `tools/boot/mainline-probe.config` и `CONFIG_INITRAMFS_SOURCE` на
+  несжатый `probe.cpio`; `make Image.gz`. Для первого образа потребовались
+  `EXPERT` для отключения `BLOCK` и явный `SHMEM` для `TMPFS`; итоговый
+  конфиг отключает block layer, MMC, модули, DRM и framebuffer. На QEMU
+  11.1.4 (`virt`, Cortex-A53, без дисков и сетевых устройств) встроенный
+  `/init` выдал `konos-ram-probe-v1 pid=1 uid=0` в serial console с
+  `-append 'console=ttyAMA0 rdinit=/init skip_initramfs konos_probe=1'`.
+  Mainline сообщил, что `skip_initramfs` — неизвестный параметр; OEM
+  bootloader, его настройки и штатное ядро не менялись. SHA‑256
+  `Image.gz`: `f14bd8c18cdd697b6cbd8846b963a24a9281cf4c8d256090f06ec1a161f7b884`;
+  лог `artifacts/analysis/m2/mainline-build.*/virt.log`. В QEMU не
+  проверялись Qualcomm UDC и NCM.
+- **VERIFIED_SOURCE / UNKNOWN hardware**: mainline `sdm636.dtsi`
+  наследует `sdm660.dtsi` и `sdm630.dtsi`. Sony Xperia 10 Plus имеет тот
+  же SoC ID, а физические узлы DWC3 `a800000` и QUSB2 `c012000` совпадают
+  по адресам со stock ONYX. Но ONYX определяет свои границы питания PHY
+  (PM660L L1/L7 и PM660 L10), legacy USB role через PM660 PD PHY и свои
+  резервы RAM, включая splash/pstore. В частности, фиксированная область
+  Venus из mainline совпадает по началу со stock pstore, но не по размеру
+  и назначению. Sony DTB собран лишь для сравнения, на BOOX не отправлялся.
+  Перед новым `fastboot boot` нужен минимальный **Kon‑Tiki 2 DTS**:
+  сверить память, родительские цепи USB-регуляторов и VBUS, оставить
+  только USB peripheral и отключить панель, eMMC и вторичные устройства.
+- **VERIFIED_DEVICE**: штатный Android на этом экземпляре показывает два
+  банка RAM суммарно 3 197 894 656 B. Все десять фиксированных записей
+  `reserved-memory/*/reg` укладываются в банки RAM и не перекрываются.
+  Девять совпадают с OTA DTB; длина `splash_region` в live DT —
+  `0x2300000` вместо `0x23ff000` в OTA, при том же начале. Это измеренное
+  различие, не доказательство, что хвост региона свободен для нового ядра.
+  Сохранены только allowlist свойств памяти в `stock-memory-v1.json`.
+- **VERIFIED_SOURCE / UNKNOWN hardware**: в stock DT питание USB2 PHY
+  задано как PM660L L1 (800 000–925 000 µV), PM660 L10
+  (1 780 000–1 950 000 µV) и PM660L L7 (2 700 000–3 125 000 µV).
+  Для L7 downstream указывает `parent-supply` на PM660 L10; mainline
+  описывает общий вход группы L3/L5/L7/L8, а Sony привязывает его к BOB.
+  Не переносить связь Sony и не считать stock phandle схемой питания.
+  С текущим кабелем штатный UDC работает на `high-speed`, поэтому для
+  первой пробы не требуется включать SuperSpeed.
+- **Offline review, не образ для устройства**: `tools/boot/sdm636-onyx-kontiki2-review.dts`
+  собран препроцессором Clang и DTC 1.7.0 на базе `sdm636.dtsi` v6.12.
+  DTB SHA‑256: `f597362090eb42c739c88d4d6edc2401ebba9edb18deae553460d37105e9c84c`.
+  В выходном DTB проверены девять отключённых узлов (в том числе оба USB,
+  оба MMC и дисплей) и 16 непересекающихся фиксированных резерваций,
+  которые покрывают все десять фиксированных диапазонов stock live DT.
+  Наследуемый GPU carveout выходит за пределы видимой Android RAM и пока
+  не признан применимым. DTC предупреждает о `/memory` без unit address:
+  это намеренно сохранённая форма OTA с нулевым `reg`. Не проверено, что
+  ABL заполнит её для нового DTB. Дальше — свести наследуемые резервы с
+  ONYX и проверить питание USB; в Fastboot эту сборку не отправляли.
+
+## Следующая ступень — Debian 13 ARM64
+
+- **VERIFIED_SOURCE / host smoke**: из того же проверенного trixie index
+  извлечены `dash` 0.5.12-12 и `libc6` 2.41-12+deb13u5 ARM64; хэши `.deb`
+  проверены, для usrmerge создан `lib -> usr/lib`. В `qemu-aarch64-static`
+  11.1.4 из подписанного Artix-пакета `-L rootfs rootfs/usr/bin/dash -c …`
+  запустил динамический ELF и выполнил shell-проверку. Тем же QEMU
+  проверены все 12 нужных апплетов BusyBox и синтаксис `/init`.
+  Это не полноценный rootfs и не проверка syscalls на ядре 4.4.
+- **Host smoke — full system**: `dash`, ARM64 ELF loader и `libc.so.6`
+  помещены во второй `newc` (kernel `gen_init_cpio -t 0`) и добавлены к
+  встроенному initramfs. Конфиг дополнен `MULTIUSER` и `FUTEX`; отдельного
+  теста futex пока не было. `qemu-system-aarch64 -machine virt -cpu cortex-a53`
+  с `rdinit=/debian-smoke` напечатал `konos-debian13-dash-ok`, затем
+  `konos-ram-probe-v1 pid=1 uid=0`. Второй прогон с `-no-reboot` также
+  подтвердил таймер `/init`: `reboot: Restarting system`, QEMU exit 0.
+  SHA‑256 `Image.gz`:
+  `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`;
+  логи `artifacts/analysis/m2/mainline-debian.*/virt*.log`.
+- После подтверждения `/init` и диагностики: повторить ARM64 shell на
+  устройстве, затем `getrandom`/futex, SSH по ключу и APT. Для первого
+  прогона оставить BusyBox PID 1: штатному systemd/udev не хватает
+  DEVTMPFS и FHANDLE. Не использовать userdata как rootfs.
+
+## Воспроизведение mainline на хосте
+
+Проверено локально с `clang version 23.1.5` (`LLVM=1`), `qemu-aarch64-static`
+и `qemu-system-aarch64` 11.1.4; устройство и `adb`/`fastboot` не требуются:
+
+1. Юнит-тесты инструментов сборки и проверки образов:
+   `python3 -m unittest discover -s tools/boot` (и аналогично для `tools/recovery`,
+   `tools/root`, `tools/discovery`).
+2. Исходные входы в локальном `artifacts/analysis/m2/`:
+   - `linux-6.12.tar.xz` (`b1a2562be56e42afb3f8489d4c2a7ac472ac23098f1ef1c1e40da601f54625eb`,
+     подпись проверена ключом Greg Kroah-Hartman);
+   - `busybox-static_1:1.37.0-6+b9_arm64.deb`
+     (`c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c`),
+     `dash_0.5.12-12_arm64.deb`
+     (`ce4c8688a1a3ea510186ba95aba74d4c49863094e47e1effc0b602839e840c04`),
+     `libc6_2.41-12+deb13u5_arm64.deb`
+     (`0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5`).
+3. Сборка initramfs-зонда и объединение с динамическим `dash` + `libc6`:
+   - `python3 tools/boot/build_ram_probe.py STOCK_BOOT BUSYBOX OUT_DIR` →
+     `gzip -dc OUT_DIR/initramfs.cpio.gz > probe.cpio`;
+   - второй архив `debian.cpio` собирается через `gen_init_cpio -t 0` из
+     `dash`, `ld-linux-aarch64.so.1`, `libc.so.6` и скрипта `/debian-smoke`,
+     после чего `cat probe.cpio debian.cpio > combined.cpio`.
+4. Конфигурация и сборка ядра:
+   `KCONFIG_ALLCONFIG=1 ARCH=arm64 LLVM=1` поверх `allnoconfig` с базой
+   `tools/boot/mainline-probe.config` и `CONFIG_INITRAMFS_SOURCE=".../combined.cpio"`,
+   затем `make ARCH=arm64 LLVM=1 Image.gz` (с фиксированными `KBUILD_BUILD_*`
+   для воспроизводимости; `Image.gz` с `dash`: `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`).
+5. Проверка в QEMU:
+   `qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 256M -nographic -no-reboot -kernel Image.gz -append 'console=ttyAMA0 rdinit=/debian-smoke skip_initramfs konos_probe=1'`
+   печатает `konos-debian13-dash-ok`, затем `konos-ram-probe-v1 pid=1 uid=0`,
+   и после 100 s завершает работу по `reboot: Restarting system` (exit 0).
+6. Офлайн-сверка DT (`tools/boot/sdm636-onyx-kontiki2-review.dts`, не для платы):
+   препроцессор `clang -E -nostdinc -undef -D__DTS__ -x assembler-with-cpp`
+   с `-I.../arch/arm64/boot/dts -I.../include`, затем `scripts/dtc/dtc -I dts -O dtb`.

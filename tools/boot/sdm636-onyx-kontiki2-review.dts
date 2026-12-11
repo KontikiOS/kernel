@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/dts-v1/;
+
+#include "sdm636.dtsi"
+
+/ {
+	model = "ONYX BOOX Kon-Tiki 2 (offline review)";
+	compatible = "onyx,kontiki2", "qcom,sdm636";
+	qcom,msm-id = <0x159 0>;
+	qcom,board-id = <8 0>;
+	qcom,pmic-id = <0x1001b 0x101011a 0 0
+			0x1001b 0x201011a 0 0
+			0x1001b 0x102001a 0 0>;
+
+	/delete-node/ memory@80000000;
+	memory {
+		device_type = "memory";
+		/* Stock DT placeholder; ABL supplies the actual RAM banks. */
+		reg = <0 0 0 0>;
+	};
+
+	reserved-memory {
+		/* Keep the larger OTA splash reservation, not the live length. */
+		splash@9d400000 {
+			reg = <0 0x9d400000 0 0x23ff000>;
+			no-map;
+		};
+
+		dfps@9f7ff000 {
+			reg = <0 0x9f7ff000 0 0x1000>;
+			no-map;
+		};
+	};
+};
+
+/* USB stays off until the ONYX rail dependencies and VBUS are reviewed. */
+&usb3 { status = "disabled"; };
+&usb2 { status = "disabled"; };
+&sdhc_1 { status = "disabled"; };
+&sdhc_2 { status = "disabled"; };
+&mdss { status = "disabled"; };
+&adreno_gpu { status = "disabled"; };
+&venus { status = "disabled"; };
+&remoteproc_mss { status = "disabled"; };
+&adsp_pil { status = "disabled"; };
