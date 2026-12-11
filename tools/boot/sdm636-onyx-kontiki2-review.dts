@@ -22,7 +22,7 @@
 	};
 
 	reserved-memory {
-		/* ABL looks up /reserved-memory/splash_region by exact node name. */
+		/* Match the base name queried by ABL for its optional splash fixup. */
 		splash_region@9d400000 {
 			reg = <0 0x9d400000 0 0x23ff000>;
 			no-map;

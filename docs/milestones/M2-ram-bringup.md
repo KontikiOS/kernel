@@ -147,16 +147,15 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   (~20 s Power) устройство вернулось в Android 3.3.2-mc (`13752`,
   `sys.boot_completed=1`, uptime `33.27 s`; в `/sys/fs/pstore/` виден
   `console-ramoops-0`, закрытый от UID 2000).
-- **VERIFIED_SOURCE** (причины остановки `v2` по `abl.elf` и `head.S`):
-  разбор распакованного из OTA `abl.elf` (`LinuxLoader.efi`,
-  `70dd18478ebd254e9f6bec1a3f6d8e599972d002f64e640edc1c45b1346a21a4`) показал,
-  что `UpdateDeviceTree` (`0x11d4c`) ищет точное имя
-  `/reserved-memory/splash_region`; при имени `splash@9d400000` в `v2` ABL
-  печатает `ERROR: Could not get splash memory region node` и завершает
-  `UpdateDeviceTree` с ошибкой до запуска ядра. Дополнительно в `v2`
-  `allnoconfig` выбрал `CONFIG_ARM64_VA_BITS_52=y` + `CONFIG_ARM64_LPA2=y`
-  (в `arch/arm64/kernel/head.S` это паркует CPU без LPA2 в `wfe/wfi`) и
-  отключил `CONFIG_RELOCATABLE`.
+- **VERIFIED_SOURCE** (отличия `v2`, не установленная причина остановки):
+  `splash@9d400000` не совпадает с путём `/reserved-memory/splash_region`,
+  который ищет ABL. Повторный разбор показал, что эта ветка может вывести
+  `ERROR: Could not get splash memory region node`, но затем продолжает к
+  `/chosen`, а не возвращает ошибку вызывающему коду.
+  `allnoconfig` также выбрал `ARM64_VA_BITS_52` и `ARM64_LPA2`, без
+  `RELOCATABLE`. В Linux 6.12 цикл `wfe/wfi` при проверке VA52 относится к
+  вторичным CPU; первичное отображение в `pi/map_kernel.c` умеет выбрать
+  VA48 без LPA2. См. [передачу управления ABL](../reverse-engineering/boot-chain.md#передача-управления-arm64-из-ota-abl).
 - **VERIFIED_DEVICE** (проба `mainline-boot-v3`, 21:12:00–21:14:49 UTC):
   `fastboot boot` образа `05bd1dc7f3655e57865e59d8c356ba9ddbd5498ac5608559e95ecc7a26db1784`
   (4 112 384 B, DTB `30dbd98f5af046c7026b04ac6832086620f0811602518b697865118f85b48258`
@@ -232,9 +231,64 @@ PSCI; QEMU завершился с кодом 0. Исходное дерево L
   Power, повторной загрузки не было. Лог: `diag-startkernel-smc/device-run.log`.
 - **UNKNOWN:** отрицательный результат не различает остановку до
   `start_kernel()` и неработающий SMC при состоянии CPU после раннего
-  старта ядра. Следующий аппаратный тест только после штатного возврата
-  и с наблюдаемым контролем сброса для того же полноразмерного Image;
-  не повторять тот же образ. `/init`, NCM и watchdog на устройстве не доказаны.
+  старта ядра. Этот образ не повторялся. Перед контролем ниже владелец
+  вручную вернул штатный Android; ADB подтвердил `Kon_Tiki2`,
+  `sys.boot_completed=1`, build `13752`.
+
+### Контроль входа и границы MMU на полноразмерном v4
+
+**VERIFIED_SOURCE:** основа всех трёх проб — несжатый `Image` от `v4`,
+7 534 600 B, SHA-256
+`366b29878900f4dfc44de3e1b753423debde5d12bacacfb1e999921156ea933c`.
+`llvm-nm -n vmlinux` и `llvm-objdump -d vmlinux` дают смещения от `_text`.
+Менялись только указанные диапазоны в отдельных копиях Image; оригинальный
+64-байтный заголовок, встроенный initramfs и местоположение символов сохранены.
+Сжатие `gzip -n -9 -c Image > Image.gz`, затем `build_mainline_boot.py`
+с тем же stock boot и DTB `30dbd98f…`: все три образа 4 108 288 B, legacy
+v0, `ramdisk=0`, та же cmdline. Распаковкой проверены Image и appended DTB.
+
+| Образ | Изменение в Image | Результат на BOOX |
+|---|---|---|
+| `diag-primary-entry-v4` | В `primary_entry` (`+0x3d4038`) 52 B кода из короткого stub (`[0x40,0x74)`), исходный переход из заголовка сохранён | **VERIFIED_DEVICE**, 22:20:52 UTC: оба `OKAY`, Android `18d1:4ee2` и завершённая загрузка 13752 по ADB через 26 s, без Power. |
+| `diag-pre-mmu-v4` | Тот же блок после `bti` в `__primary_switch` (`+0x3d43fc`), перед вызовом `__enable_mmu`; `primary_entry` штатный | **VERIFIED_DEVICE**, 22:28:10 UTC: оба `OKAY`, Android USB и завершённая загрузка 13752 по ADB через 27 s, без Power. |
+| `diag-post-mmu-v4` | Возврат из `__enable_mmu` (`+0x3d4408`) перенаправлен на проверку `CurrentEL=EL1` и `SCTLR_EL1.M=1` в заполнении той же страницы (`+0x3d4540`, 108 B), ещё до `__pi_early_map_kernel` | **UNKNOWN hardware:** собран и проверен только на хосте. |
+
+На каждой аппаратной пробе проверены `Kon_Tiki2`/`13752`, `product=sdm660`,
+`unlocked=yes`; USB наблюдался на том же порту. С `t=1 s` Fastboot больше
+не определялся, следующим известным VID:PID был Android; срок контроля
+75 s, время отсчитывалось от завершения `fastboot boot`, не от сброса.
+Записи — только в `artifacts/analysis/m2/diag-{primary-entry,pre-mmu}-v4/device-run.log`.
+
+```text
+c68c1c72d4f499f572a2366a851da6a1c6b9a756a88f031c18d5c9fba03049e2  diag-primary-entry-v4/boot/konos-mainline-probe.img
+c554989d2946b658ea57f24b31bed6a22e7fe1bf9c2c2a39a4c946eed6c79bc3  diag-pre-mmu-v4/boot/konos-mainline-probe.img
+c0477fdfc1445c63a8a86af938c2b557d0ed7c830252c0648601ddf8e3ffa5a9  diag-post-mmu-v4/boot/konos-mainline-probe.img
+```
+
+**Host smoke:** все три маркера завершили QEMU 11.1.4 с кодом 0 при
+`-machine virt,virtualization=on -cpu cortex-a53 -m 256M -nodefaults
+-display none -serial none -monitor none -nic none -no-reboot -d in_asm,int
+-D TRACE -kernel Image.gz`. Для второго размещения — `-kernel tramp.Image
+-device loader,file=Image,addr=0x40280000,force-raw=on`; трамплин сохраняет
+аргументы `x0–x3` и прыгает по этому адресу. Трасса показывает SMC,
+обработанный как PSCI, из EL2 для `primary-entry` и из EL1 для двух
+MMU-проб; резервный путь на BOOX по USB неотличим от SMC.
+`diag-post-mmu-v4/checkpoint.S` собран через `clang --target=aarch64-linux-gnu -c`
+и `llvm-objcopy -O binary --only-section=.text`; релокаций нет. Маркер
+без стека выполняется по тождественному отображению, после проверки
+`SCTLR_EL1.M` очищает биты `M/C/I` с барьерами и проверяет, что `M=0`,
+прежде чем вызвать сброс (SMC и резервный `PS_HOLD`). Трасса подтверждает
+проход через `__enable_mmu`, маркер и успешный PSCI в QEMU, не
+доступность `PS_HOLD` в QEMU.
+
+**Граница доказанного:** полноразмерный `v4` с диагностикой доходит до
+`__primary_switch` после создания начального idmap, `init_kernel_el()` и
+`__cpu_setup()`. Это не проверка самих отображений, включения MMU или
+`start_kernel()` на BOOX. Следующая одиночная аппаратная проба —
+`diag-post-mmu-v4`; при положительном результате следующий рубеж —
+`__pi_early_map_kernel` → `__primary_switched`. Отрицательный исход
+не отличит сбой до маркера от сбоя в самом маркере или пути сброса.
+Диагностический возврат не проверяет `/init`, NCM или 100 s watchdog.
 
 ## Следующая ступень — Debian 13 ARM64
 
