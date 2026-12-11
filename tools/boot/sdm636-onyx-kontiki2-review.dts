@@ -22,8 +22,8 @@
 	};
 
 	reserved-memory {
-		/* Keep the larger OTA splash reservation, not the live length. */
-		splash@9d400000 {
+		/* ABL looks up /reserved-memory/splash_region by exact node name. */
+		splash_region@9d400000 {
 			reg = <0 0x9d400000 0 0x23ff000>;
 			no-map;
 		};

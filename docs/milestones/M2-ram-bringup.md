@@ -121,10 +121,9 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   Не переносить связь Sony и не считать stock phandle схемой питания.
   С текущим кабелем штатный UDC работает на `high-speed`, поэтому для
   первой пробы не требуется включать SuperSpeed.
-- **Offline review, не образ для устройства**: `tools/boot/sdm636-onyx-kontiki2-review.dts`
-  собран препроцессором Clang и DTC 1.7.0 на базе `sdm636.dtsi`,
-  `pm660.dtsi` и `pm660l.dtsi` v6.12.
-  DTB SHA‑256: `540b81912a61306a84d08fe6b062c453b2a051204effe23316c09bfeab1f84f8`.
+- **Offline review и разбор первой mainline-пробы**:
+  `tools/boot/sdm636-onyx-kontiki2-review.dts` собран препроцессором Clang
+  и DTC 1.7.0 на базе `sdm636.dtsi`, `pm660.dtsi` и `pm660l.dtsi` v6.12.
   Удалён наследуемый `zap_shader_region` (`gpu@fed00000`, за пределами
   видимой RAM `0xfe9c0000`); оставшиеся 15 `no-map` узлов образуют четыре
   непересекающихся интервала внутри двух банков RAM и полностью покрывают
@@ -139,7 +138,31 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   `adsp_pil`) оставлены `disabled`. DTC предупреждает о `/memory` без
   unit address (сохранённая форма OTA/stock с нулевым `reg`) и о лишних
   `#address-cells`/`#size-cells` в upstream `pm660.dtsi`.
-  Не проверено на устройстве: в Fastboot эту сборку ещё не отправляли.
+- **VERIFIED_DEVICE** (проба `mainline-boot-v2`, 19:52:20–19:55:19 UTC):
+  `fastboot boot` образа `konos-mainline-probe.img` (`8b9dfd42e6d4b4b375e420ea2ec0c78a69caaa0246a7be8004b35e273a92cdad`,
+  4 096 000 B) прошёл `Sending` и `Booting` → `OKAY`, exit 0. В отличие от
+  стоковой пробы v1, Android не загрузился; спустя >140 s на USB не
+  появились ни `1d6b:0104` NCM, ни `18d1:4ee2` Android, ни `05c6:9008` EDL.
+  Повторная отправка не выполнялась; после штатного аппаратного сброса
+  (~20 s Power) устройство вернулось в Android 3.3.2-mc (`13752`,
+  `sys.boot_completed=1`, uptime `33.27 s`; в `/sys/fs/pstore/` виден
+  `console-ramoops-0`, закрытый от UID 2000).
+- **VERIFIED_SOURCE** (причины остановки `v2` по `abl.elf` и `head.S`):
+  разбор распакованного из OTA `abl.elf` (`LinuxLoader.efi`,
+  `70dd18478ebd254e9f6bec1a3f6d8e599972d002f64e640edc1c45b1346a21a4`) показал,
+  что `UpdateDeviceTree` (`0x11d4c`) ищет точное имя
+  `/reserved-memory/splash_region`; при имени `splash@9d400000` в `v2` ABL
+  печатает `ERROR: Could not get splash memory region node` и завершает
+  `UpdateDeviceTree` с ошибкой до запуска ядра. Дополнительно в `v2`
+  `allnoconfig` выбрал `CONFIG_ARM64_VA_BITS_52=y` + `CONFIG_ARM64_LPA2=y`
+  (в `arch/arm64/kernel/head.S` это паркует CPU без LPA2 в `wfe/wfi`) и
+  отключил `CONFIG_RELOCATABLE`.
+- **Исправленный кандидат `v3` (пока только офлайн)**: в DTS узел
+  переименован в `splash_region@9d400000` (DTB SHA‑256:
+  `30dbd98f5af046c7026b04ac6832086620f0811602518b697865118f85b48258`),
+  а `tools/boot/mainline-probe.config` дополнен `CONFIG_ARM64_VA_BITS_48=y`,
+  `CONFIG_RELOCATABLE=y` и `CONFIG_ARM64_ERRATUM_843419=y` (`CONFIG_ARM64_LPA2`
+  выключен). Образ `v3` ещё не отправлялся на устройство.
 
 ## Следующая ступень — Debian 13 ARM64
 
@@ -155,21 +178,22 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
 - **Host smoke — full system**: `dash`, `syscall-smoke`, ARM64 ELF loader
   и `libc.so.6` помещены во второй `newc` (kernel `gen_init_cpio -t 0`) и
   добавлены к встроенному initramfs. `tools/boot/mainline-probe.config`
-  дополнен `MULTIUSER`, `FUTEX`, `POWER_RESET_MSM`, `HW_RANDOM`, `CRYPTO`,
-  `CRYPTO_HW`, `CRYPTO_DEV_QCOM_RNG` (все 67 опций активны в `.config`).
+  содержит `70` активных опций (включая `ARM64_VA_BITS_48`, `RELOCATABLE`,
+  `ARM64_ERRATUM_843419`, `MULTIUSER`, `FUTEX`, `POWER_RESET_MSM`,
+  `HW_RANDOM`, `CRYPTO_DEV_QCOM_RNG`).
   В `qemu-system-aarch64 -machine virt -cpu cortex-a53` с
   `rdinit=/debian-smoke` подтверждены `konos-debian13-dash-ok`,
   `konos-syscall-smoke-ok` и `konos-ram-probe-v1 pid=1 uid=0`
   (таймер 100 s `reboot: Restarting system` проверен на сборке `mainline-debian`,
   `Image.gz` `6028a7a015a96d53f2d3cc28771448661eca179be05a45474043b45021ce1994`).
-  Актуальный `Image.gz` (`mainline-v2`):
-  `4f012d381e3e73e276cb5d038c9de01a415529c980a879992c68bba977c83e64`.
+  Актуальный `Image.gz` (`mainline-v3`):
+  `9b472af661bbd9bf64cbaf3a5f6183639d8be6ce5cac7446aad58b8597e44cf8`.
   `tools/boot/build_mainline_boot.py` упаковал `Image.gz-dtb`
-  (`df0d0c9b15f33c9add4dee0d96afc4dcb5b9e9cbe6526e6ef1d040c25597137f`)
-  в unsigned legacy v0 `konos-mainline-probe.img`
-  (`8b9dfd42e6d4b4b375e420ea2ec0c78a69caaa0246a7be8004b35e273a92cdad`,
-  4 096 000 B, `ramdisk=0`), проверенный `inspect_image.py` и `inspect_boot.py`;
-  логи `artifacts/analysis/m2/mainline-{debian,v2}/virt*.log`.
+  (`4563dcdcbb82943a4c170cdcf8a4c9913f17a41d6fa3f947697e685291571950`)
+  в unsigned legacy v0 `konos-mainline-probe.img` (`mainline-boot-v3`,
+  `05bd1dc7f3655e57865e59d8c356ba9ddbd5498ac5608559e95ecc7a26db1784`,
+  4 112 384 B, `ramdisk=0`), проверенный `inspect_image.py` и `inspect_boot.py`;
+  логи `artifacts/analysis/m2/mainline-{debian,v2,v3}/virt*.log`.
 - После подтверждения `/init` и USB NCM на плате: повторить ARM64 shell и
   `getrandom`/futex на устройстве, затем SSH по ключу и APT. Для первого
   прогона на stock оставить BusyBox PID 1: штатному systemd/udev не хватает
@@ -204,7 +228,7 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
    `KCONFIG_ALLCONFIG=1 ARCH=arm64 LLVM=1` поверх `allnoconfig` с базой
    `tools/boot/mainline-probe.config` и `CONFIG_INITRAMFS_SOURCE=".../combined.cpio"`,
    затем `make ARCH=arm64 LLVM=1 Image.gz` (с фиксированными `KBUILD_BUILD_*`
-   для воспроизводимости; `Image.gz`: `4f012d381e3e73e276cb5d038c9de01a415529c980a879992c68bba977c83e64`).
+   для воспроизводимости; `Image.gz`: `9b472af661bbd9bf64cbaf3a5f6183639d8be6ce5cac7446aad58b8597e44cf8`).
 5. Проверка в QEMU:
    `qemu-system-aarch64 -machine virt -cpu cortex-a53 -m 256M -display none -monitor none -serial file:virt.log -no-reboot -kernel Image.gz -append 'console=ttyAMA0 rdinit=/debian-smoke skip_initramfs konos_probe=1'`
    печатает `konos-debian13-dash-ok`, `konos-syscall-smoke-ok`, затем
