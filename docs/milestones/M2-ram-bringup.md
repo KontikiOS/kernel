@@ -165,18 +165,76 @@ EDL — отдельные ветки. Стоковая 3.3.2-mc, build 13752.
   `1d6b:0104`, ни Android. После ручного сброса (~20 s Power) устройство
   вернулось в Android `13752` (`sys.boot_completed=1`, uptime `236.55 s`,
   `/sys/fs/pstore` пуст).
-- **VERIFIED_SOURCE** (причина зависания `v3` в `drivers/tty/serial/msm_serial.c`
+- **VERIFIED_SOURCE** (возможная причина зависания `v3` в `drivers/tty/serial/msm_serial.c`
   и `build_mainline_boot.py`): в заголовок образа `v3` переносилась стоковая
   cmdline с `earlycon=msm_serial_dm,0xc170000` (сама ABL её не добавляет),
   а при `CONFIG_SERIAL_MSM_CONSOLE=y` `__msm_console_write` на раннем
   `parse_early_param()` бесконечно ждёт `while (!(msm_read(port, MSM_UART_SR) & MSM_UART_SR_TX_READY)) cpu_relax()`,
   если контроллер UART2 не тактирован; к тому же `CONFIG_PANIC_TIMEOUT=0`
   не давал перезагрузки при панике.
-- **Кандидат `v4` (пока только офлайн)**: в `tools/boot/mainline-probe.config`
+- **Изменения `v4`**: в `tools/boot/mainline-probe.config`
   отключён `CONFIG_SERIAL_MSM` и задан `CONFIG_PANIC_TIMEOUT=10`;
   `tools/boot/build_mainline_boot.py` теперь ставит чистую cmdline
   `rdinit=/init konos_probe=1 clk_ignore_unused pd_ignore_unused panic=10`
-  без `earlycon=msm_serial_dm`. Образ `v4` ещё не отправлялся на устройство.
+  без `earlycon=msm_serial_dm`. На плате это не устранило отсутствие USB и
+  автоматического возврата; состояние UART во время `v3` не измерялось.
+
+### Аппаратная диагностика после `v4`
+
+Все пробы — один `fastboot boot` каждого образа, без записи разделов.
+Во всех случаях `Sending` и `Booting` вернули `OKAY`. Это результат
+протокола Fastboot, а не наблюдение исполнения Linux.
+
+| Образ | Изменение | **VERIFIED_DEVICE** |
+|---|---|---|
+| `mainline-boot-v4` | Убраны UART earlycon и драйвер MSM serial, `panic=10` | За ~140 s ни NCM, ни Android. |
+| `psci-stub-boot` | Короткий ARM64 Image с `PSCI SYSTEM_RESET` через SMC и резервной веткой сброса | Android USB появился на 25-й секунде. |
+| `diag-kinit-boot` | `emergency_restart()` сразу после ожидания `kthreadd_done` | Ни NCM, ни Android за окно наблюдения. |
+| `diag-startk-boot` | `emergency_restart()` сразу после `setup_arch()` | Ни NCM, ни Android за ~60 s. |
+
+Приватные журналы: `mainline-probe-v4-run.log`, `psci-stub-run.log`,
+`diag-kinit-run.log`, `diag-startk-run.log` в `artifacts/analysis/m2/`.
+SHA-256 диагностических boot-образов:
+
+```text
+6aff5c4ed241467c13bd0f81fed4bf7d19bc5c3c9d3afc8cbc95945637f0969f  psci-stub-boot
+e6a36b177b610244cb37bb758cf43ced9008cdcede4bb0342f4d94ba1c7f1c06  diag-kinit-boot
+6866245fdaabc7d211ee649d6d0375579ce1bf2a9f3cff9ec84b313b05ab0463  diag-startk-boot
+```
+
+**INFERRED:** короткий stub совместим с передачей управления в этом формате
+и даёт наблюдаемый возврат. USB-результат не различает SMC и резервную
+ветку stub и не подтверждает загрузку полноразмерного ядра. Неудачный
+`emergency_restart()` также не доказывает, что CPU не дошёл до точки вызова:
+он зависит от зарегистрированного способа сброса, а не напрямую эквивалентен
+коду stub. Интервал `Image` → `setup_arch()` — рабочая гипотеза, не строгая
+верхняя граница зависания. Перед следующей пробой ADB снова подтвердил штатный
+`Kon_Tiki2`, `sys.boot_completed=1` и `4.4.194-perf-g59cec5a-dirty`.
+
+**`diag-startkernel-smc` (22:04 UTC).** На базе `.config` `mainline-v4`
+собран отдельный `Image.gz` в локальной копии Linux 6.12. В начало
+`start_kernel()` добавлен прямой `smc #0` с `w0=0x84000009`, `x1–x3=0`;
+если вызов возвращается, CPU остаётся в цикле `wfe`. В дизассемблере это
+первые инструкции функции, без пролога. В отличие от `emergency_restart()`,
+проба не зависит от того, успел ли Linux зарегистрировать reset handler,
+и не использует резервную ветку stub. В QEMU `virt,virtualization=on`,
+`-cpu cortex-a53 -no-reboot` трасса `-d int` показала SMC, обработанный как
+PSCI; QEMU завершился с кодом 0. Исходное дерево Linux не менялось.
+
+- Упаковка: `tools/boot/build_mainline_boot.py` с проверенным stock boot,
+  диагностическим `Image.gz` и тем же DTB `30dbd98f…`; v0, страница 4096 B,
+  `ramdisk=0`, 4 104 192 B. SHA-256 boot-образа:
+  `c9994f13c9d9085e917ca7dfb422b9a26936f325892f645cbf2fb50683e241a5`.
+- **VERIFIED_DEVICE:** ADB перед входом в Fastboot подтвердил Android 13752;
+  `product=sdm660`, `unlocked=yes`. Один `fastboot boot` вернул оба `OKAY`.
+  За 65 s штатный Android не появился по ADB; после таймаута не обнаружено
+  известных USB VID:PID читалки. Запрошен штатный ручной возврат кнопкой
+  Power, повторной загрузки не было. Лог: `diag-startkernel-smc/device-run.log`.
+- **UNKNOWN:** отрицательный результат не различает остановку до
+  `start_kernel()` и неработающий SMC при состоянии CPU после раннего
+  старта ядра. Следующий аппаратный тест только после штатного возврата
+  и с наблюдаемым контролем сброса для того же полноразмерного Image;
+  не повторять тот же образ. `/init`, NCM и watchdog на устройстве не доказаны.
 
 ## Следующая ступень — Debian 13 ARM64
 
