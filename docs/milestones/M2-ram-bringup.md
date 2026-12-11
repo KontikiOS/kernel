@@ -252,25 +252,27 @@ v0, `ramdisk=0`, та же cmdline. Распаковкой проверены Im
 | `diag-primary-entry-v4` | В `primary_entry` (`+0x3d4038`) 52 B кода из короткого stub (`[0x40,0x74)`), исходный переход из заголовка сохранён | **VERIFIED_DEVICE**, 22:20:52 UTC: оба `OKAY`, Android `18d1:4ee2` и завершённая загрузка 13752 по ADB через 26 s, без Power. |
 | `diag-pre-mmu-v4` | Тот же блок после `bti` в `__primary_switch` (`+0x3d43fc`), перед вызовом `__enable_mmu`; `primary_entry` штатный | **VERIFIED_DEVICE**, 22:28:10 UTC: оба `OKAY`, Android USB и завершённая загрузка 13752 по ADB через 27 s, без Power. |
 | `diag-post-mmu-v4` | Возврат из `__enable_mmu` (`+0x3d4408`) перенаправлен на проверку `CurrentEL=EL1` и `SCTLR_EL1.M=1` в заполнении той же страницы (`+0x3d4540`, 108 B), ещё до `__pi_early_map_kernel` | **VERIFIED_DEVICE**, 22:52:41 UTC: оба `OKAY`, exit 0. Fastboot исчез при `t=1 s`; до конца 75 s окна на том же порту не наблюдалось ни Android, ни NCM, ни повторного Fastboot, ни EDL. Потребовался ручной возврат. |
-| `diag-pre-sctlr-v4` | После проверки гранулы, записи `TTBR0/TTBR1` и `isb` инструкция `msr SCTLR_EL1, x0` (`+0x3d43b8`) заменена переходом на исходный 52-байтный блок сброса (`+0x3d4540`) | **UNKNOWN hardware:** проверен только в QEMU, на BOOX не запускался. |
+| `diag-pre-sctlr-v4` | После проверки гранулы, записи `TTBR0/TTBR1` и `isb` инструкция `msr SCTLR_EL1, x0` (`+0x3d43b8`) заменена переходом на исходный 52-байтный блок сброса (`+0x3d4540`) | **VERIFIED_DEVICE**, 23:07:20 UTC: оба `OKAY`, exit 0. Fastboot исчез при `t=1 s`, Android `18d1:4ee2` и завершённая загрузка 13752 по ADB через 27 s, без Power. |
+| `diag-sctlr-roundtrip-v4` | Тот же переход `+0x3d43b8` → `+0x3d4540`; перед неизменным блоком сброса добавлена 64-байтная проверка `SCTLR_EL1.M: 0 → 1 → 0` с восстановлением исходного `SCTLR_EL1` | **UNKNOWN hardware:** проверен только в QEMU, на BOOX не запускался. |
 
 На каждой аппаратной пробе проверены `Kon_Tiki2`/`13752`, `product=sdm660`,
 `unlocked=yes`; USB наблюдался на том же порту до 75 s. Время отсчитывалось
-от завершения `fastboot boot`, не от сброса. Для `post-mmu` Fastboot был
-привязан к этому физическому USB-порту; выполнен ровно один `fastboot boot`,
-без прошивки. После таймаута владелец выполнил ручной возврат кнопкой Power;
-ADB подтвердил `Kon_Tiki2`, `sys.boot_completed=1`, build `13752`. Больше
-аппаратных загрузок в этом сеансе не было.
-Записи — только в `artifacts/analysis/m2/diag-{primary-entry,pre-mmu,post-mmu}-v4/device-run.log`.
+от завершения `fastboot boot`, не от сброса. Для `post-mmu` и `pre-sctlr`
+Fastboot был привязан к физическому USB-порту; по одному `fastboot boot`
+в отдельных сеансах, без прошивки. После таймаута `post-mmu` владелец
+выполнил ручной возврат кнопкой Power; ADB подтвердил `Kon_Tiki2`,
+`sys.boot_completed=1`, build `13752`. Записи — только в
+`artifacts/analysis/m2/diag-{primary-entry,pre-mmu,post-mmu,pre-sctlr}-v4/device-run.log`.
 
 ```text
 c68c1c72d4f499f572a2366a851da6a1c6b9a756a88f031c18d5c9fba03049e2  diag-primary-entry-v4/boot/konos-mainline-probe.img
 c554989d2946b658ea57f24b31bed6a22e7fe1bf9c2c2a39a4c946eed6c79bc3  diag-pre-mmu-v4/boot/konos-mainline-probe.img
 c0477fdfc1445c63a8a86af938c2b557d0ed7c830252c0648601ddf8e3ffa5a9  diag-post-mmu-v4/boot/konos-mainline-probe.img
 07c8453d3854dcc105931ed17ecc2922d0f1d6cee537ff9f9ab3e1e161a764af  diag-pre-sctlr-v4/boot/konos-mainline-probe.img
+2d6a4c744e50357f959458e087fffcb1643dad59a4c76f8cf6cd1c6672fa1e21  diag-sctlr-roundtrip-v4/boot/konos-mainline-probe.img
 ```
 
-**Host smoke:** все четыре маркера завершили QEMU 11.1.4 с кодом 0 при
+**Host smoke:** все пять маркеров завершили QEMU 11.1.4 с кодом 0 при
 `-machine virt,virtualization=on -cpu cortex-a53 -m 256M -nodefaults
 -display none -serial none -monitor none -nic none -no-reboot -d in_asm,int
 -D TRACE -kernel Image.gz`. Для второго размещения — `-kernel tramp.Image
@@ -289,15 +291,25 @@ c0477fdfc1445c63a8a86af938c2b557d0ed7c830252c0648601ddf8e3ffa5a9  diag-post-mmu-
 переход вместо записи `SCTLR_EL1`, затем SMC. Это контроль кода маркера,
 не эмуляция BOOX ABL или прошивки SDM636.
 
-**Граница доказанного:** полноразмерный `v4` с диагностикой доходит до
-`__primary_switch` после создания начального idmap, `init_kernel_el()` и
-`__cpu_setup()`. На BOOX не подтверждён выход из `__enable_mmu`: отсутствие
-возврата в Android не отличает сбой до маркера от сбоя при проверках `EL/M`,
-отключении `M/C/I` или самом сбросе. Оно не доказывает, что MMU не включилась.
-`diag-post-mmu-v4` не повторять. Следующая одиночная аппаратная проба —
-`diag-pre-sctlr-v4`. Возврат подтвердит проход до записи `SCTLR_EL1`,
-но не работоспособность таблиц трансляции. Отсутствие возврата по-прежнему
-не отличит сбой до маркера от несработавшего сброса.
+`diag-sctlr-roundtrip-v4` меняет только `Image[0x3d4540:0x3d45b4]`
+относительно проверенного `pre-sctlr`. Код из
+[`tools/boot/sctlr-roundtrip.S`](../../tools/boot/sctlr-roundtrip.S)
+проверяет EL1 и `M=0`, пишет оригинальное для `v4` значение из `x0`,
+выполняет `isb`, проверяет `M=1`, восстанавливает сохранённый `SCTLR_EL1`
+и допускает сброс только после `isb` и проверки `M=0`. Всё в той же
+4 KiB странице idmap, без стека, штатного `ic iallu` и `ret` из
+`__enable_mmu`. В QEMU при `0x40200000` и `0x40280000` видны обе записи
+`SCTLR_EL1` и SMC, обработанный как PSCI; оба запуска завершились с кодом 0.
+
+**Граница доказанного:** на BOOX полноразмерный `v4` с диагностикой
+проходит проверку гранулы, выполняет записи обоих `TTBR` и доходит до
+точки **перед** записью `SCTLR_EL1`. Это не проверка чтения таблиц MMU.
+Отрицательный `post-mmu` не доказывает, что MMU не включилась: мог не
+сработать маркер или путь сброса. Этот образ не повторять. Следующая
+одиночная RAM-проба — `diag-sctlr-roundtrip-v4`. Автовозврат подтвердит,
+что процессор исполнил инструкции с включённой MMU по начальному idmap
+в этой странице, но не штатный возврат из `__enable_mmu`. Отрицательный
+исход не отличит сбой MMU от несработавшей проверки или сброса.
 `/init`, NCM и 100 s watchdog на BOOX по-прежнему не подтверждены.
 
 ## Следующая ступень — Debian 13 ARM64
@@ -408,5 +420,42 @@ gzip -n -9 -c "$d/Image" > "$d/Image.gz"
 python3 tools/boot/build_mainline_boot.py artifacts/analysis/m1/ota/boot.img \
   "$d/Image.gz" "$m/kontiki2-dt-review.v3/board.dtb" "$d/boot"
 printf '%s  %s\n' 07c8453d3854dcc105931ed17ecc2922d0f1d6cee537ff9f9ab3e1e161a764af \
+  "$d/boot/konos-mainline-probe.img" | sha256sum -c
+```
+
+### Воспроизведение `diag-sctlr-roundtrip-v4` без устройства
+
+Из результата предыдущего шага (несжатый `Image`):
+
+```bash
+set -eu
+umask 077
+m=artifacts/analysis/m2
+d="$m/diag-sctlr-roundtrip-repro"
+mkdir "$d"
+clang --target=aarch64-linux-gnu -c tools/boot/sctlr-roundtrip.S -o "$d/roundtrip.o"
+llvm-readelf -rW "$d/roundtrip.o" | grep -Fx 'There are no relocations in this file.'
+llvm-objcopy -O binary --only-section=.text "$d/roundtrip.o" "$d/roundtrip.bin"
+python3 - "$m/diag-pre-sctlr-repro/Image" "$d" <<'PY'
+import hashlib
+from pathlib import Path
+import sys
+
+image = Path(sys.argv[1]).read_bytes()
+d = Path(sys.argv[2])
+assert hashlib.sha256(image).hexdigest() == '9b53e008fec435b375554029436575fed4fec7f54a2b9145909eab64209a56b3'
+prefix = (d / 'roundtrip.bin').read_bytes()
+assert len(prefix) == 64
+start, end = 0x3d4540, 0x3d45b4
+reset = image[start:start + 52]
+assert len(prefix) + len(reset) == end - start
+assert image[start + len(reset):end] == bytes(len(prefix))
+with (d / 'Image').open('xb') as out:
+    out.write(image[:start] + prefix + reset + image[end:])
+PY
+gzip -n -9 -c "$d/Image" > "$d/Image.gz"
+python3 tools/boot/build_mainline_boot.py artifacts/analysis/m1/ota/boot.img \
+  "$d/Image.gz" "$m/kontiki2-dt-review.v3/board.dtb" "$d/boot"
+printf '%s  %s\n' 2d6a4c744e50357f959458e087fffcb1643dad59a4c76f8cf6cd1c6672fa1e21 \
   "$d/boot/konos-mainline-probe.img" | sha256sum -c
 ```
