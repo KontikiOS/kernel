@@ -96,14 +96,18 @@ authentication. A 64 KiB file made a round trip via SFTP and compared
 byte-for-byte. The SSH reboot command terminated QEMU with a kernel
 reset. This uses a loopback host port and a virtio NIC, not USB NCM.
 
+The exact board SSH image separately booted `/init` and rebooted after
+101.57 s in generic QEMU without a USB controller. Its masked DTB is
+byte-identical to the source control.
+
 **Reader unverified:** Use the [hardware safety checklist](M2-handoff.md)
 and a fresh observer for 170 s. The host needs privileges to keep
 `192.168.249.1/30` on the single `cdc_ncm` interface belonging to the
-verified reader port for the SSH session. Check for overlapping routes,
-do not change other interfaces, and remove the temporary address if
-the interface remains after testing. The historical HTTP watcher exits
-and cleans up when it receives a response; it does not hold the link
-for SSH.
+verified reader port for the SSH session. Before entering Fastboot,
+start `sudo bash tools/boot/watch_ncm_ssh.sh READER_USB_PORT` and wait
+for `READY`. It checks for overlapping routes and holds the address
+until disconnect or timeout. The historical HTTP watcher exits and
+cleans up when it receives a response; it does not hold the link for SSH.
 
 ```bash
 awk '{print "192.168.249.2",$1,$2}' "$PRIVATE/host.pub" > "$PRIVATE/known_hosts"
