@@ -545,7 +545,19 @@ SMEM reserve; no Qualcomm firmware behavior is synthesized. Both
 board runs reached the SMEM read without abort and returned to the
 marker. All eight final traces show the same 180 initcall targets in
 order across levels 0–7. This checks dispatch and return, not successful
-hardware initialization by each driver. No `maskall` run on the reader.
+hardware initialization by each driver.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** same pre/post ADB and Fastboot
+checks as `maskprelate`, exit 0, no Power. After first reappearance the
+port dropped at +26.25 s and returned at +26.76 s.
+
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `maskall` | `f726cc0b3cfe78b9ef711c230eef267f60ebc9574e9794c7cf2f51c55b657a33` | 21:11:20.107 → 21:11:20.238 | 0.102 / 0.020 | 1.01 → 25.61 → 26.82 |
+
+The fast return with no initcall bound is indirect evidence that
+`do_basic_setup()` returned. The marker still runs before the wait for
+initramfs and does not prove execution of `/init`.
 
 ### Userspace without the reset marker (QEMU)
 

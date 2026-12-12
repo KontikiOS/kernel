@@ -14,7 +14,7 @@
   - ABL accepts unsigned legacy v0 `boot.img` packages over `fastboot boot` cleanly without touching flash.
   - Because stock ABL injects `skip_initramfs` into DT `/chosen/bootargs`, external `fastboot` ramdisks are bypassed by stock kernels; mainline embeds `initramfs` into `Image.gz` (`CONFIG_INITRAMFS_SOURCE`).
   - [Inline RAM markers](docs/milestones/M2-evidence.md#virtual-reset-markers) can now test progress after identity map removal. Automatic Android return is indirect evidence, not a physical CPU trace.
-  - **Current blocker:** [Reserving all 114 TLMM GPIOs in the probe DTB](docs/milestones/M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb) restored the fast Android return through initcall level 6 without modifying pinctrl code. Late initcalls and `/init` are not yet verified.
+  - **Current blocker:** [All initcalls with the TLMM mask](docs/milestones/M2-evidence.md#all-initcalls-with-the-tlmm-mask) returned stock Android via the reset marker. The reader has not yet been verified past that marker to `/init` or USB NCM.
 
 ## QEMU Results vs. Physical Hardware Results
 
@@ -36,6 +36,7 @@
 | Through 11 of 12 `arch` entries | **Confirmed** (8 traces, 56 targets checked) | **Inferred** (`arch11`, Android in `26.69 s`) |
 | All 57 entries without default platform population | **Confirmed** (8 traces) | **Inferred** (`nopop`, Android in `26.23 s`) |
 | All 57 entries with root children only | **Confirmed** (8 traces, no bus recursion) | **Inferred** (`rootonly`, Android in `26.69 s`) |
+| After all 180 initcalls, before waiting for initramfs | **Confirmed** (8 traces, TLMM mask) | **Inferred** (`maskall`, Android in `26.82 s`) |
 | After initcall levels 0–5 only | **Confirmed** (8 traces, loop counter checked) | **Stop** (`predev`, `05c6:900e` by `93.25 s`) |
 | After initcall levels 0–3 only | **Confirmed** (8 traces, 57 targets checked) | **Stop** (`presubsys`, `05c6:900e` at `89.88 s`) |
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Blocker / `UNKNOWN`** (`diag-ng0-init-v4` hit `05c6:900e` at `89.88 s`; manual Power recovery) |
