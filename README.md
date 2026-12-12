@@ -1,7 +1,7 @@
 # KontikiOS — `kernel`
 
 > [!WARNING]
-> **Experimental & under active development.** This repository holds early RAM-only Linux mainline bring-up experiments for the **ONYX BOOX Kon-Tiki 2**. Debian userspace, E-Ink display output, Wi-Fi/Bluetooth, suspend, and USB NCM networking are **NOT** working on physical hardware yet.
+> **Experimental & under active development.** Linux 6.12 runs from RAM on the **ONYX BOOX Kon-Tiki 2** and reaches `/init` with USB NCM. A native Debian rootfs, E-Ink, Wi-Fi/Bluetooth and suspend are not yet verified.
 
 ---
 
@@ -14,7 +14,7 @@
   - ABL accepts unsigned legacy v0 `boot.img` packages over `fastboot boot` cleanly without touching flash.
   - Because stock ABL injects `skip_initramfs` into DT `/chosen/bootargs`, external `fastboot` ramdisks are bypassed by stock kernels; mainline embeds `initramfs` into `Image.gz` (`CONFIG_INITRAMFS_SOURCE`).
   - [Inline RAM markers](docs/milestones/M2-evidence.md#virtual-reset-markers) can now test progress after identity map removal. Automatic Android return is indirect evidence, not a physical CPU trace.
-  - **Current blocker:** [All initcalls with the TLMM mask](docs/milestones/M2-evidence.md#all-initcalls-with-the-tlmm-mask) returned stock Android via the reset marker. The reader has not yet been verified past that marker to `/init` or USB NCM.
+  - **Verified on the reader:** [Linux 6.12 `/init` and HTTP over USB NCM](docs/milestones/M2-evidence.md#physical-init-and-usb-ncm) with a diagnostic TLMM GPIO mask. The 100 s watchdog returned safely to stock Android.
 
 ## QEMU Results vs. Physical Hardware Results
 
@@ -39,9 +39,10 @@
 | After all 180 initcalls, before waiting for initramfs | **Confirmed** (8 traces, TLMM mask) | **Inferred** (`maskall`, Android in `26.82 s`) |
 | After initcall levels 0–5 only | **Confirmed** (8 traces, loop counter checked) | **Stop** (`predev`, `05c6:900e` by `93.25 s`) |
 | After initcall levels 0–3 only | **Confirmed** (8 traces, 57 targets checked) | **Stop** (`presubsys`, `05c6:900e` at `89.88 s`) |
-| Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Blocker / `UNKNOWN`** (`diag-ng0-init-v4` hit `05c6:900e` at `89.88 s`; manual Power recovery) |
+| Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Confirmed** (`maskinit`, HTTP marker, Android in `126.66 s`) |
+| USB NCM (`1d6b:0104`) | SDM636 USB controller not emulated | **Confirmed** (HTTP at `192.168.249.2:8080`) |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
-| E-Ink (`ED078KH4`), touchscreen, frontlight, USB NCM (`1d6b:0104`), Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet working on mainline** |
+| E-Ink (`ED078KH4`), touchscreen, frontlight, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
 
 ---
 

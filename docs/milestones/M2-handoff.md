@@ -11,9 +11,9 @@
 
 See [completed inline controls](M2-evidence.md#virtual-reset-markers) and the [probe ledger](M2-ram-bringup.md) before selecting a new checkpoint. Do not repeat completed probes. After `cpu_uninstall_idmap()`, use a virtual marker, never the `params` physical `br x27`. Validate each image in QEMU first.
 
-`maskall` [returned stock Android](M2-evidence.md#all-initcalls-with-the-tlmm-mask).
-The next physical probe is `maskinit`; start a 170 s observer and have
-host NCM capture ready before boot.
+`maskinit` [proved `/init` and USB NCM on the reader](M2-evidence.md#physical-init-and-usb-ncm).
+For new full RAM probes, keep the 170 s observer and prepare host NCM
+capture before boot. Preserve this image as the known-good baseline.
 
 ## Host Prerequisites & Pre-Boot Protocol
 
@@ -61,6 +61,6 @@ Note that `Sending ... OKAY` and `Booting ... OKAY` confirm only USB/Fastboot pr
 ## Recovery Workflow
 
 - Record UTC, SHA-256, both Fastboot results, exit status, USB transitions and time to **verified ADB** from command completion. Historical observation windows were 75 s for early markers and 170 s for the full kernel. A short marker timeout would miss the 100 s `/init` reboot timer.
-- A USB ID alone is not success. For a full probe, require the [HTTP marker](M2-evidence.md#what-would-prove-init) separately from the return to Android. On loss of contact recover Android first; never retry the image to collect a missing observation.
+- A USB ID alone is not success. For a full probe, require the [HTTP marker](M2-evidence.md#physical-init-and-usb-ncm) separately from the return to Android. On loss of contact recover Android first; never retry the image to collect a missing observation.
 - **If stuck in Fastboot on the same port:** run `timeout -k 1s 5s fastboot -s "$target" reboot`.
 - **If USB drops (`05c6:900e` or silent hang):** hold **Power ~20 s** to force hardware reset, release, wait a few seconds, then press **Power ~3 s** to boot back into stock Android, and verify `Kon_Tiki2` / `sys.boot_completed=1` / `13752` via ADB before attempting anything else. Never blindly re-upload a failed image in the same session.

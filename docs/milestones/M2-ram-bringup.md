@@ -6,9 +6,8 @@
 > [!IMPORTANT]
 > **QEMU vs. Physical Hardware Boundary:**
 > - **Host QEMU 11.1.4 (`virt`) verified:** Full `Image.gz` (`Linux 6.12` `LLVM=1`), built-in `initramfs` (`tools/boot/ram-init.sh` → `konos-ram-probe-v1 pid=1 uid=0`), Debian 13 ARM64 dynamic `dash` (`konos-debian13-dash-ok`), `getrandom(2)`/`futex(2)` (`konos-syscall-smoke-ok`), and 100 s watchdog reboot. QEMU does **not** emulate Kon-Tiki 2 ABL, SDM636 PMIC/USB PHY, or E-Ink.
-> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** Stock RAM boot, observed `/chosen` arguments and initrd range, and automatic Android returns through the [marker before `do_basic_setup()`](M2-evidence.md#virtual-reset-markers) (`25.74 s`). These observations are not a CPU trace.
-> - **Stop:** Limiting initcalls to [levels 0–5](M2-evidence.md#stop-before-device-initcalls) or [levels 0–3](M2-evidence.md#split-before-subsys) still produced `05c6:900e`. Do not repeat either probe.
-> - **Physical hardware blocker:** With `diag-ng0-init-v4`, USB `05c6:900e` appeared at `t=89.88 s`. No NCM (`1d6b:0104`) or Android return was observed within `170 s`. The cause and execution of `/init` remain **`UNKNOWN`**. See [diagnostic evidence](M2-evidence.md).
+> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** [Linux 6.12 reached `/init` as PID 1 and served HTTP over USB NCM](M2-evidence.md#physical-init-and-usb-ncm) from RAM. The watchdog returned to stock Android without Power. Debian rootfs and SSH were not tested.
+> - **Historical stop:** Unmasked `diag-ng0-init-v4`, `predev` and `presubsys` showed `05c6:900e`. Do not repeat them. The successful probe reserves all 114 TLMM lines in the DTB; individual inaccessible GPIOs are still unknown.
 
 ---
 
@@ -88,7 +87,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-maskpredev-v4` | Levels 0–5 with the same TLMM mask | `b93a9ec5c7297cf3d8141c337e2ad82aea381f41ce676a21b255997483c761e1` | `21:02:36 UTC`: Android verified in `25.72 s` without Power. |
 | `diag-ng0-maskprelate-v4` | Levels 0–6 with the same TLMM mask | `d03fe40cd1ab22b1a7259aa94c3a16d86f4106a82ba0e725b954fde0d19ea183` | `21:04:17 UTC`: Android verified in `26.78 s` without Power. |
 | `diag-ng0-maskall-v4` | All levels with the same mask, [PSCI before waiting for initramfs](M2-evidence.md#all-initcalls-with-the-tlmm-mask) | `0d7f50a0f7c0db5a07ae4045e15895f44591e8503ede96fe7f6dddf9ea32d2af` | `21:11:20 UTC`: Android verified in `26.82 s` without Power. |
-| `diag-ng0-maskinit-v4` | Same mask, [no PSCI marker](M2-evidence.md#userspace-without-the-reset-marker-qemu) | `932a95ed089985c5da304315019e846e7f686867a6a738df4fb3abef2765505f` | **QEMU only**: PID 1 marker on generic `virt`, EL0 SVCs with the adjusted board DTB. |
+| `diag-ng0-maskinit-v4` | Same mask, [no PSCI marker](M2-evidence.md#physical-init-and-usb-ncm) | `932a95ed089985c5da304315019e846e7f686867a6a738df4fb3abef2765505f` | `21:44:08 UTC`: USB NCM at +2.01 s, HTTP confirmed PID 1, stock ADB at +126.66 s without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -99,8 +98,8 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Run `maskinit` with a 170 s observer and host NCM capture. Keep the all-line mask diagnostic until individual GPIOs are verified. Do not repeat `defergcc`, `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
-  2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
+  1. Reproduce the successful RAM boot from source with [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552). Keep the all-line mask diagnostic until individual GPIOs are verified.
+  2. Verify Debian userspace and SSH over the known working NCM link while keeping storage and the display disabled.
 
 ---
 

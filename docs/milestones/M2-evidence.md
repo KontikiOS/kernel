@@ -572,17 +572,35 @@ subsequent stock boot, not just the 120 s marker window.
 Both adjusted board runs (1152 MiB backing RAM, BSS `00` and `02`)
 showed EL0 system calls without any external abort. They had no serial
 console for identifying PID 1; EL0 alone is not the userspace marker.
-No USB NCM or hardware test was performed.
+These QEMU runs do not test USB NCM.
 
-## What would prove `/init`
+## Physical `/init` and USB NCM
 
-The timer starts before USB setup. A reset alone cannot identify PID or UID.
-For the network test, require the expected NCM device `1d6b:0104` on the
-same physical port, an unambiguous interface and an HTTP response from
-`192.168.249.2:8080` containing **both** `konos-ram-probe-v1` and
-`pid=1 uid=0 kernel=…`. Verify Android return separately. The failed
-session never configured a host address. **`UNKNOWN`:** whether `/init`
-ran, whether the gadget bound, and why `05c6:900e` appeared.
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** `maskinit` booted Linux 6.12 from
+RAM with the same masked DTB as `maskall`, storage and display disabled.
+Fresh Fastboot `unlocked: yes` and `product: sdm660`; stock ADB
+`Kon_Tiki2 / 1 / 13752` before and after the probe. Sending and Booting
+both returned OKAY; Fastboot exit 0.
 
-The next control must distinguish kernel progress independently of NCM.
-Follow the [current handoff](M2-handoff.md); do not resend the previous images.
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `maskinit` | `e6d67dcb796916bae4674ee45e159f5bfd8d5f24e7db7c8d6c2afabde325df24` | 21:44:08.979 → 21:44:09.117 | 0.108 / 0.020 | 1.01 → 125.57 → 126.66 |
+
+On the same port, `1d6b:0104` appeared at +2.01 s and disconnected at
++101.46 s. The NCM observer assigned `192.168.249.1/30` to the gadget
+interface and received HTTP from `192.168.249.2:8080`:
+
+```text
+konos-ram-probe-v1
+pid=1 uid=0 kernel=6.12.0
+skip_initramfs present
+konos_probe=1 present
+```
+
+The HTTP response proves execution of the embedded initramfs `/init`
+and USB data transfer, independently of the reboot. Android USB
+briefly disappeared at +126.09 s, returned at +126.59 s, and ADB was
+verified at 21:46:15.776 UTC without Power. The timing matches the
+100 s `/init` watchdog. No partition was flashed; no Debian rootfs or
+SSH was tested. The all-line TLMM mask remains a headless workaround,
+not a validated list of reserved GPIOs.
