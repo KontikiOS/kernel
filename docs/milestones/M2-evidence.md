@@ -565,6 +565,10 @@ initramfs and does not prove execution of `/init`.
 `kernel_init_freeable()` at `+0x3e0e40` from `ng0`. The packaged Image
 matches `ng0` exactly. The generic `virt` serial console records
 `Run /init as init process` and `konos-ram-probe-v1 pid=1 uid=0`.
+A full generic run without a UDC or USB link also logged
+`reboot: Restarting system` and QEMU exited zero after 100.456 s wall
+time. A physical full-boot observer must allow for this timer plus the
+subsequent stock boot, not just the 120 s marker window.
 Both adjusted board runs (1152 MiB backing RAM, BSS `00` and `02`)
 showed EL0 system calls without any external abort. They had no serial
 console for identifying PID 1; EL0 alone is not the userspace marker.
