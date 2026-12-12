@@ -547,6 +547,17 @@ marker. All eight final traces show the same 180 initcall targets in
 order across levels 0–7. This checks dispatch and return, not successful
 hardware initialization by each driver. No `maskall` run on the reader.
 
+### Userspace without the reset marker (QEMU)
+
+`maskinit` retains the masked DTB and restores the 40 bytes of
+`kernel_init_freeable()` at `+0x3e0e40` from `ng0`. The packaged Image
+matches `ng0` exactly. The generic `virt` serial console records
+`Run /init as init process` and `konos-ram-probe-v1 pid=1 uid=0`.
+Both adjusted board runs (1152 MiB backing RAM, BSS `00` and `02`)
+showed EL0 system calls without any external abort. They had no serial
+console for identifying PID 1; EL0 alone is not the userspace marker.
+No USB NCM or hardware test was performed.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.

@@ -11,6 +11,11 @@
 
 See [completed inline controls](M2-evidence.md#virtual-reset-markers) and the [probe ledger](M2-ram-bringup.md) before selecting a new checkpoint. Do not repeat completed probes. After `cpu_uninstall_idmap()`, use a virtual marker, never the `params` physical `br x27`. Validate each image in QEMU first.
 
+The next physical control is `maskall`: [all 180 initcalls with the
+TLMM mask](M2-evidence.md#all-initcalls-with-the-tlmm-mask). Only after
+that returns stock Android, consider `maskinit` with a 170 s observer
+and host NCM capture ready before boot.
+
 ## Host Prerequisites & Pre-Boot Protocol
 
 1. Require `adb`, `fastboot` (`37.0.1-android-tools`), `timeout`, and a reliable data USB cable with only **one** Android/Fastboot device connected and the owner ready to perform manual Power recovery if needed.
