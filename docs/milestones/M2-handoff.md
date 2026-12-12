@@ -6,7 +6,7 @@
 > - `diag-sctlr-roundtrip-v4` (`2d6a4c74...`), `diag-sctlr-noi-v4`, `diag-sctlr-noc-v4`, and `diag-post-mmu-v4` all stalled within 75 s on physical hardware and must **not** be repeated.
 > - Positive marker controls (`diag-sctlr-nom-v4` `26.18 s`, `diag-idmap-ng0-v4` `26.68 s`, `diag-ng0-pre-ret-v4` `25.29 s`, `diag-ng0-post-ret-v4` `26.22 s`, `diag-ng0-post-map-v4` `25.21 s`, `diag-ng0-high-v4` `26.28 s`, `diag-ng0-start-v4` `26.26 s`) already succeeded and need no repetition.
 
-Historical control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d  konos-mainline-probe.img`), documented in [M2 evidence](M2-evidence.md#entry-marker-versus-full-kernel). It tests entry, not the body of `start_kernel`. **Do not use this hash to authorize a new probe.**
+Latest completed control: [**`diag-ng0-params-v4`**](M2-evidence.md#early-parameters-in-setup_arch) (Android in `26.24 s`). Do not repeat it. The next marker must not rely on the identity map after `cpu_uninstall_idmap()`. Validate the new reset path in QEMU first.
 
 ## Host Prerequisites & Pre-Boot Protocol
 
@@ -19,7 +19,7 @@ Historical control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7a1fa7ce888ca48a9b
    ```
    Stop unless the output is `OK`, `device`, `Kon_Tiki2`, `1`, `13752`. Identical filenames do not identify images.
 
-3. Pin `target` to the physical USB port of the single Kon-Tiki 2 (for example `target=usb:3-3` on the current host). Never copy a port number from another host. Stop if the port changes or is ambiguous.
+3. Pin `target` to the physical USB port of the single Kon-Tiki 2 (for example `target=usb:3-3` on the current host). Never copy a port number from another host. Stop if the port changes or is ambiguous. Check the current shell's `id -Gn` for `adbusers` before rebooting; on this host a new group session was needed even though the account already belonged to the group.
 4. **USB LPM Host Quirk (`18d1:d00d:k`):** On this Linux host, consecutive `fastboot getvar` operations required temporary USB quirk `18d1:d00d:k` (`quirks=0x400`) configured **before** Fastboot enumerates (disabling LPM after connection failed). Restore default host USB quirks after testing.
 5. **Single-Process Fastboot Verification:** Enter Fastboot (`timeout -k 1s 5s adb -d reboot bootloader`) and query both `unlocked` and `product` in **one** `fastboot` invocation (two separate `getvar` invocations in sequence fail on the second command on this ABL; note `fastboot 37.0.1` can exit `0` even on remote command failure, so validate stdout strictly):
 

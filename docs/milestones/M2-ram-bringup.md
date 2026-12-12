@@ -6,7 +6,7 @@
 > [!IMPORTANT]
 > **QEMU vs. Physical Hardware Boundary:**
 > - **Host QEMU 11.1.4 (`virt`) verified:** Full `Image.gz` (`Linux 6.12` `LLVM=1`), built-in `initramfs` (`tools/boot/ram-init.sh` → `konos-ram-probe-v1 pid=1 uid=0`), Debian 13 ARM64 dynamic `dash` (`konos-debian13-dash-ok`), `getrandom(2)`/`futex(2)` (`konos-syscall-smoke-ok`), and 100 s watchdog reboot. QEMU does **not** emulate Kon-Tiki 2 ABL, SDM636 PMIC/USB PHY, or E-Ink.
-> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** Stock RAM boot, observed `/chosen` arguments and initrd range, and automatic Android returns from successive diagnostic images up to the **`start_kernel` entry marker** (`26.26 s`). These observations are not a CPU trace.
+> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** Stock RAM boot, observed `/chosen` arguments and initrd range, and automatic Android returns from successive diagnostic images including the [early parameters marker](M2-evidence.md#early-parameters-in-setup_arch) (`26.24 s`). These observations are not a CPU trace.
 > - **Physical hardware blocker:** With `diag-ng0-init-v4`, USB `05c6:900e` appeared at `t=89.88 s`. No NCM (`1d6b:0104`) or Android return was observed within `170 s`. The cause and execution of `/init` remain **`UNKNOWN`**. See [diagnostic evidence](M2-evidence.md).
 
 ---
@@ -62,6 +62,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | **`diag-ng0-high-v4`** | Entered high VA `__primary_switched` after `bti c`, branched back to idmap via `x16` | `1de5ad053eaf3da96c84766a1118de73ec3fe999cf07a5cb125a7f397b054548` | **Returned Android (`26.28 s`, `15:36:07 UTC`)** |
 | **`diag-ng0-start-v4`** | Full `__primary_switched` + `finalise_el2`, marker replacing first instruction of `start_kernel` (`+0x3e02b4`) | `72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d` | **Returned Android (`26.26 s`, `15:48:24 UTC`)** |
 | **`diag-ng0-init-v4`** | Full `Image.v4` with only the 2 early BSS reads (`+0x3e5344`, `+0x3e4eb0`) zeroed; no marker | `b52c332964d20669f7abd8850253f741388b530876b59c85fcafabb372cd0974` | `15:53:51 UTC`: `t=89.88 s` enumerated USB `05c6:900e` (no NCM/Android in `170 s`); Power restored Android (`15:57:58 UTC`). |
+| **`diag-ng0-params-v4`** | Moved `br x27` from `start_kernel` entry to `+0x3e30ec` inside `setup_arch` | `51ceff15ea7f99451449b61d4dee05f9f6fee131bdf961e9e51359d3d5833d2d` | `19:55:43 UTC`: both `OKAY`, exit 0; stock Android verified in `26.24 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -72,7 +73,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild. Isolate progress between `start_kernel` entry and `/init` independently of USB. The observed `05c6:900e` does not identify a faulting instruction or reset cause. Do not repeat `diag-ng0-init-v4`.
+   1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild. Validate a reset marker independent of the identity map before testing beyond `cpu_uninstall_idmap()`. The observed `05c6:900e` does not identify a faulting instruction or reset cause. Do not repeat `diag-ng0-init-v4`.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---

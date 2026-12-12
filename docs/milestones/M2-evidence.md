@@ -95,6 +95,41 @@ times start at Fastboot command completion.
 | 15:56:41.471 | No verified Android return within 170 s. No NCM or HTTP marker observed. |
 | 15:57:58.389 | After manual Power recovery, `18d1:4ee2` and ADB `device / Kon_Tiki2 / 1 / 13752`. |
 
+## Early parameters in `setup_arch`
+
+`diag-ng0-params-v4` differs from the `start` Image in exactly two words:
+restore `sub sp, sp, #0x30` (`0xd100c3ff`) at `+0x3e02b4`, then replace
+`mov w9, #0xc0` (`0x52801809`) at `+0x3e30ec` with `br x27` (`0xd61f0360`).
+Uncompressed SHA-256: `e0d5a4490ee489ce6b91816497605aa7920e830c0ad01379cea10d2a2137ddda`.
+The 4,108,288-byte v0 boot image retained the same command line and board
+DTB (both MMC controllers and MDSS disabled), with no external ramdisk.
+
+**`VERIFIED_SOURCE` and disassembly:** In [Linux v6.12 setup.c](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/setup.c),
+`setup_machine_fdt()` loops on an invalid FDT. The marker follows its return
+and `parse_early_param()`, before the DAIF write (`+0x3e30f4`) and TTBR0
+replacement (`+0x3e3110`). **Do not move `br x27` past idmap removal:**
+its destination is a physical address, not a kernel virtual address.
+
+**QEMU 11.1.4 only:** All three placements above with the `virt` DTB, plus
+`B=0x40280000` with the board DTB at `0x45010000`, each with and without
+the `0x02` injection, reached the marker at EL1. All eight traces showed
+the return to `B+0x3d45b4`, restored `SCTLR_EL1` and PSCI reset, exit 0.
+Leaving `0x45010000` empty with the same board trampoline instead reached
+the invalid-FDT loop at `+0x3e32c0`, no marker or PSCI (2 s timeout, exit 124).
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** ADB confirmed `Kon_Tiki2 / 1 / 13752`
+before the probe. The first client lacked USB group access and timed out
+waiting for Fastboot (124); no image was sent. With `adbusers` access on the
+same USB node, one invocation returned `unlocked: yes`, `product: sdm660`.
+One RAM boot at `19:55:43.879` returned Sending OKAY (0.106 s), Booting
+OKAY (0.020 s), exit 0 at `19:55:44.106`. USB disappeared at +1.00 s,
+`18d1:4ee2` returned at +26.11 s and ADB confirmed the same Android triple
+at +26.24 s without Power.
+
+**`INFERRED`:** The timing fits the marker after early FDT processing.
+The physical reset source is `UNKNOWN`. This does not establish a return
+from `setup_arch`, execution of `/init`, or the cause of the earlier `900e`.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
