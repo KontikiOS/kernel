@@ -80,6 +80,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-arch9-v4` | First 9 of 12 `arch` entries, 54 total | `710892191c0c4c72f7f7e8d8e31c0c837e3a4cbc499be8267274f91e91b82014` | `20:36:58 UTC`: Android verified in `26.75 s` without Power. |
 | `diag-ng0-arch11-v4` | First 11 of 12 `arch` entries, 56 total | `2ce7715d5aca82deb9ca08fe91cb40ea672f19707f2e27705ad1b15ea236e0ad` | `20:38:21 UTC`: Android verified in `26.69 s` without Power. |
 | `diag-ng0-nopop-v4` | All 57 entries, [skip default platform population](M2-evidence.md#default-platform-population) | `a4bb455e83af99304358bc4cd39784ccb34fc3f95d3426b47d635785f4a1cdac` | `20:40:33 UTC`: Android verified in `26.23 s` without Power. |
+| `diag-ng0-rootonly-v4` | All 57 entries, root children without bus recursion | `2de1c28117801165afc8f0c81f9f638c10ae3c923f178a61b56a0a3f4a9aa595` | `20:42:22 UTC`: Android verified in `26.69 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -90,7 +91,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Separate root device creation from recursive bus population. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
+  1. Isolate child population below `/soc@0` and the driver probes it triggers. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---

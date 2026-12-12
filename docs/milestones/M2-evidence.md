@@ -388,6 +388,15 @@ traces showed the 57 targets in order, the `/firmware` and framebuffer
 lookups, NOP, `ret` at `+0x3fe384` and PSCI exit 0. Only the final
 default population call is omitted; this is a diagnostic, not a fix.
 
+`rootonly` instead keeps the call and replaces `adr x1,+0x38ff68` at
+`+0x3fe364` with `mov x1,xzr` (`10c8e021` → `aa1f03e1`), passing a
+NULL bus match table. All eight traces showed 57 targets and PSCI exit 0.
+During the final call, `of_platform_bus_create` (`+0x226018`) always
+had `x1=0` and `x30` pointing to `+0x22637c`, the direct caller, not
+recursion. There were 49 distinct node pointers with `virt`, 20 with
+the adjusted board DTB (one IRQ resume at entry). `/soc@0` is the only
+root child compatible with `simple-bus` in the packaged DTB.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
 `product: sdm660` together, Sending and Booting OKAY, exit 0. Times
 to port absent, `18d1:4ee2` and verified stock ADB `Kon_Tiki2 / 1 / 13752`
@@ -396,6 +405,7 @@ to port absent, `18d1:4ee2` and verified stock ADB `Kon_Tiki2 / 1 / 13752`
 | Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
 |---|---|---|---|---|
 | `nopop` | `299973033feb04b77f10c2d76a63ad261994c44765785ce7187cf084369f3ad5` | 20:40:33.133 → 20:40:33.262 | 0.102 / 0.018 | 0.51 → 26.12 → 26.23 |
+| `rootonly` | `b1ecc70f8c03fff05974f42db15dd6ab64ab74e526cde14abc65effa60582327` | 20:42:22.679 → 20:42:22.813 | 0.105 / 0.020 | 1.00 → 26.11 → 26.69 |
 
 ## What would prove `/init`
 
