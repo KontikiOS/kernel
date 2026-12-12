@@ -163,6 +163,13 @@ All eight `arch` traces showed the `ret` at `+0x3e3200`, `x30` pointing
 to `+0x3e0308` immediately after `bl setup_arch`, then the marker SMC
 at `+0x3e0324`. This does not emulate Qualcomm hardware or ABL fixups.
 
+`preirq` reached `+0x3e0418` and reset in the same eight configurations.
+This replaces the `bl +0x3e2e7c` **before** `init_IRQ()` in
+[start_kernel](https://github.com/torvalds/linux/blob/v6.12/init/main.c),
+after `sched_init()` and `early_irq_init()`. The original callee sets up
+per-CPU stacks and calls `+0x3f6fa4` with an IRQ match table at `+0x4261c0`
+(`arm,gic-400` at `+0x426200`). This probe does not test the GIC.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -173,6 +180,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 |---|---|---|---|---|
 | `noid` | `f0ffe4877af542697474912319d441623bd38556f8b4ff16f2b2de5b25adeac2` | 20:02:10.462 → 20:02:10.599 | 0.107 / 0.020 | 1.01 → 26.12 → 26.25 |
 | `arch` | `da776f2c93af8a9bd532e74fad711e002e3b72f6de3edba6d2619b2d4ac99791` | 20:04:19.101 → 20:04:19.233 | 0.103 / 0.020 | 1.00 → 26.61 → 26.67 |
+| `preirq` | `a578e311be8692ff47d801431372cef58916390147aa4c8a6f3297759f790f37` | 20:05:48.091 → 20:05:48.230 | 0.109 / 0.020 | 1.01 → 26.12 → 26.69 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.
