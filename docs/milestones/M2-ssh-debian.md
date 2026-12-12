@@ -153,6 +153,15 @@ and file locking returned `ENOSYS`. The revised kernel profile enables
 file locking and the UTS namespace. The QEMU serial getty is masked
 for this test so it cannot block on an unrelated device unit.
 
+**QEMU only:** The revised profile passed the smoke test: Trixie with
+systemd as PID 1 and glibc `2.41`, procfs, sysfs, devtmpfs, cgroup v2 with
+the memory controller, active udev after settling, and all four virtual
+CPUs online. The log shows `763964 kB` total and `503000 kB` available
+memory and a commanded reset. The smoke check found no failed units; an
+`autofs4` warning remains (`CONFIG_AUTOFS_FS` is disabled). The original
+host check missed the success marker because the console prefixed it
+with `sh[PID]:`; the corrected check passed on a new run.
+
 The test uses an external initramfs **only in QEMU**. The stock ABL
 passes `skip_initramfs`; this result does not authorize loading an
 external Debian rootfs on the reader. A reader-specific handoff and

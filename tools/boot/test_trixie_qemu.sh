@@ -64,5 +64,5 @@ if (( rc != 0 )); then
     exit "$rc"
 fi
 tr -d '\r' < serial.log > serial.txt
-grep -Fx konos-trixie-ram-ok serial.txt
+grep -Ex '(sh\[[0-9]+\]: )?konos-trixie-ram-ok' serial.txt
 grep -F 'reboot: Restarting system' serial.txt
