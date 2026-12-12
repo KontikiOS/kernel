@@ -170,6 +170,15 @@ after `sched_init()` and `early_irq_init()`. The original callee sets up
 per-CPU stacks and calls `+0x3f6fa4` with an IRQ match table at `+0x4261c0`
 (`arm,gic-400` at `+0x426200`). This probe does not test the GIC.
 
+`unmask` replaces `msr DAIFClr, #3` at `+0x3e0448`, **before** local
+IRQ enable, after the `init_IRQ()` and `time_init()` calls. Eight traces
+reached the SMC with QEMU `gic-version=3`. For this and later controls
+the **emulator-only** board copy also uses `virt` GICD/GICR ranges
+`0x08000000+0x10000`, `0x080a0000+0xf60000` and timer PPIs 13, 14, 11,
+10 (flags 4), taken from the machine's DTB. Its SHA-256 is
+`6a66e17b9e1f4a4ceec94cf32aa64e258ffe2e9df22d4c4d9a07b7188dd8e48c`.
+The original BOOX timer and GIC mappings are not tested by QEMU.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -181,6 +190,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 | `noid` | `f0ffe4877af542697474912319d441623bd38556f8b4ff16f2b2de5b25adeac2` | 20:02:10.462 → 20:02:10.599 | 0.107 / 0.020 | 1.01 → 26.12 → 26.25 |
 | `arch` | `da776f2c93af8a9bd532e74fad711e002e3b72f6de3edba6d2619b2d4ac99791` | 20:04:19.101 → 20:04:19.233 | 0.103 / 0.020 | 1.00 → 26.61 → 26.67 |
 | `preirq` | `a578e311be8692ff47d801431372cef58916390147aa4c8a6f3297759f790f37` | 20:05:48.091 → 20:05:48.230 | 0.109 / 0.020 | 1.01 → 26.12 → 26.69 |
+| `unmask` | `fd7b4bb64543e83640b1c9c3fd73ded1cda9b274dc92f32f4e4a4dc39d7d4657` | 20:07:23.566 → 20:07:23.700 | 0.104 / 0.020 | 0.51 → 26.62 → 26.68 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.

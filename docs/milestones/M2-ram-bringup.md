@@ -66,6 +66,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-noid-v4` | [Inline PSCI](M2-evidence.md#virtual-reset-markers) at `+0x3e3194` after `cpu_uninstall_idmap()` | `146202e9018cb9508163e20809fe1fc9c5606ae51778bff85c0a0e769c7d799f` | `20:02:10 UTC`: Android verified in `26.25 s` without Power. |
 | `diag-ng0-arch-v4` | Inline PSCI at `+0x3e0308`, return from `setup_arch()` | `15f1c8a00a35a9ec099f5c6648846458cc3ee1eb761708650206b32d0afaabc8` | `20:04:19 UTC`: Android verified in `26.67 s` without Power. |
 | `diag-ng0-preirq-v4` | Inline PSCI at `+0x3e0418`, before `init_IRQ()` | `1e6bc4e326b173b860e4cc7e4576f49b13e80ec2aa5cd69a462137a4d049bbd4` | `20:05:48 UTC`: Android verified in `26.69 s` without Power. |
+| `diag-ng0-unmask-v4` | Inline PSCI at `+0x3e0448`, instead of enabling local IRQs | `426e90aa0308496a7175d50dbe14c0457d28b4f8835e13631b700223d27f264e` | `20:07:23 UTC`: Android verified in `26.68 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
