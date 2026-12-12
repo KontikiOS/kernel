@@ -84,6 +84,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-defergcc-v4` | Full recursion, [defer GCC only](M2-evidence.md#defer-gcc-only) | `11e5d4cef18154a45f69a362b1542b07944cf99be47208df487bff7e55a2bfca` | `20:51:18 UTC`: `05c6:900e` at +89.88 s, no Android in 120 s. **Stop.** |
 | `diag-ng0-deferpin-v4` | Full recursion, [defer pinctrl only](M2-evidence.md#defer-pinctrl-only) | `019552e31994253faed5433e38ce9637aae9ac5742673042799fa2266ef36c93` | `20:55:09 UTC`: Android verified in `26.69 s` without Power. |
 | `diag-ng0-nodirread-v4` | [Replace only the GPIO direction read](M2-evidence.md#gpio-direction-reads) | `7a7eef691ab81ef117cd118250bd0372549824b771496439d02107dd33513ae3` | `20:57:28 UTC`: Android verified in `26.73 s` without Power. |
+| `diag-ng0-maskgpio-v4` | Levels 0–3, [reserve all TLMM lines via DTB](M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb) | `be0e6ac241b8d5264bd32ccb3a2678a1dc899012d81b6c6c35f9b3475485015f` | `21:00:59 UTC`: Android verified in `25.74 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.

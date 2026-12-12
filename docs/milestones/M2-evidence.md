@@ -496,6 +496,23 @@ dropped at +26.17 s and returned at +26.67 s.
 **`INFERRED`:** the read or use of its result matters. Neither a specific
 pin nor the reason for the failure is established.
 
+### Reserve TLMM GPIOs in the probe DTB
+
+`maskgpio` uses the byte-identical `presubsys` Image. Its only physical
+DTB change is `gpio-reserved-ranges = <0 114>` on `/soc@0/pinctrl@3100000`,
+giving DTB SHA-256 `db403158eba86afbbb08cd4a885216deac5dc589d82de1415223fa16fa0db94f`.
+All eight QEMU runs passed the 57-call and PSCI checks. Both adjusted
+board runs retained six successful callbacks and 76 distinct nodes
+with zero direction reads. The mask is a headless diagnostic, not a
+claim that all 114 lines are inaccessible or should stay reserved.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** same pre/post ADB and Fastboot
+checks as `deferpin`, exit 0, no Power.
+
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `maskgpio` | `453a1a1002004d832fe43fa8837c2b77cb2dcdb819f71a5ab6b8823fc11cbe26` | 21:00:59.045 → 21:00:59.183 | 0.108 / 0.020 | 0.51 → 25.62 → 25.74 |
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
