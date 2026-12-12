@@ -236,13 +236,55 @@ one fresh `unlocked: yes`, `product: sdm660` check. RAM boot started
 at 20:13:11.527. Port absent at +1.01 s. The 75 s observer timed out
 (exit 2, **not** the Fastboot status). The port was still absent at
 20:14:39.754 and showed `05c6:900e` at 20:14:44.772, bounding the
-transition to +88.23…93.25 s. No retry.
+transition to +88.23…93.25 s. The same node was still `05c6:900e` at
+20:16:49.671 (+218.14 s). No retry.
 
 **`INFERRED`:** The same USB symptom as the full boot is possible without
 the device/late levels. Investigate `do_basic_setup()` and levels 0–5 first.
 The last prompt return was `basic` at its call site. A failed reset, a
 delayed or asynchronous fault and a stalled initcall remain distinguishable
 only with more evidence. Neither a specific driver nor a watchdog is proven.
+
+## Offline split before subsys
+
+**QEMU only, not sent to hardware.** `diag-ng0-presubsys-v4` differs
+from `predev` by one byte in the uncompressed Image: `+0x3e0ef9` goes
+from `1a` to `12` (`cmp w20,#4` instead of `#6`). Same reset site,
+same packed board DTB. SHA-256:
+
+| Artifact | SHA-256 |
+|---|---|
+| Image | `453a1a1002004d832fe43fa8837c2b77cb2dcdb819f71a5ab6b8823fc11cbe26` |
+| Boot v0 | `2ea83379852bd508d110345d8156ac06aa86c13651861802ea732a5044dbe533` |
+
+`do_initcall_level` loads level names via `+0x419030` and boundaries
+via `+0x419070`. The file contains zeros there: use the **addends** of
+the 17 consecutive `R_AARCH64_RELATIVE` records at `+0x6459e8`, subtracting
+`0xffff800080000000`. Each entry in the resulting ranges is a signed
+32-bit displacement relative to the entry itself.
+
+| Level | Start (inclusive) | End (exclusive) | Entries |
+|---|---|---|---:|
+| 0 pure | `427700` | `427708` | 2 |
+| 1 core | `427708` | `427770` | 26 |
+| 2 postcore | `427770` | `4277b4` | 17 |
+| 3 arch | `4277b4` | `4277e4` | 12 |
+| 4 subsys | `4277e4` | `427854` | 28 |
+| 5 fs | `427854` | `4278b8` | 25 |
+| 6 device | `4278b8` | `42797c` | 49 |
+| 7 late | `42797c` | `4279d0` | 21 |
+
+With `-d in_asm,int,cpu,nochain`, all eight GICv3 traces showed exactly
+57 calls in table order and PSCI exit 0. Check `x0` at `do_one_initcall`
+(`+0x3e0924`) only between `do_basic_setup` entry (`+0x3e0e88`) and the
+marker (`+0x3e0e40`); earlier calls are outside the level loop. With
+chaining enabled the CPU log missed repeated calls. This checks dispatch,
+not the return status of each initcall.
+
+This midpoint splits the 110 entries of `predev` into 57 and 53. If a
+future physical probe returns promptly, investigate levels 4–5 next.
+Otherwise check entry to the loop before subdividing levels 0–3. Neither
+outcome excludes asynchronous work or a reset-path failure.
 
 ## What would prove `/init`
 
