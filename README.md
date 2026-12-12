@@ -14,7 +14,7 @@
   - ABL accepts unsigned legacy v0 `boot.img` packages over `fastboot boot` cleanly without touching flash.
   - Because stock ABL injects `skip_initramfs` into DT `/chosen/bootargs`, external `fastboot` ramdisks are bypassed by stock kernels; mainline embeds `initramfs` into `Image.gz` (`CONFIG_INITRAMFS_SOURCE`).
   - [Inline RAM markers](docs/milestones/M2-evidence.md#virtual-reset-markers) can now test progress after identity map removal. Automatic Android return is indirect evidence, not a physical CPU trace.
-  - **Current blocker:** [Deferring only `sdm660-pinctrl`](docs/milestones/M2-evidence.md#defer-pinctrl-only) restored the fast Android return with full bus recursion. Deferring GCC alone still produced `05c6:900e` at 89.88 s.
+  - **Current blocker:** [Replacing one GPIO direction read with zero](docs/milestones/M2-evidence.md#gpio-direction-reads) restored the fast Android return with pinctrl enabled. The affected lines and failure mechanism remain unknown.
 
 ## QEMU Results vs. Physical Hardware Results
 

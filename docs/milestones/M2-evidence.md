@@ -468,6 +468,34 @@ the same six callbacks in order. At `+0x1e36d0` only pinctrl returned
 **`INFERRED`:** the pinctrl probe or work enabled by its success is
 implicated. This does not yet isolate a GPIO, register or IRQ.
 
+### GPIO direction reads
+
+The stock Android DT exposed `qcom,sdm660-pinctrl` at
+`/soc/pinctrl@03000000`, `reg = <0x03000000 0xc00000>`, with no
+`gpio-reserved-ranges` property. This is not a map of safe GPIOs.
+In the `presubsys` board simulation, the
+[`gpiolib` registration loop](https://github.com/torvalds/linux/blob/v6.12/drivers/gpio/gpiolib.c#L1014-L1028)
+called [`msm_gpio_get_direction`](https://github.com/torvalds/linux/blob/v6.12/drivers/pinctrl/qcom/pinctrl-msm.c#L613-L625)
+at `+0x1829ec` from `+0x1857b4` for offsets 0–113 in order.
+
+`nodirread` changes **only** `ldr w9,[x9]` to `mov w9,wzr` at
+`+0x182a28` (`b9400129` → `2a1f03e9`) relative to `presubsys`.
+All eight QEMU runs passed the 57-call and PSCI checks. Both adjusted
+board runs reported input for all 114 offsets, all six callbacks returned
+zero and 76 distinct nodes were visited. This diagnostic fakes direction
+information; it must not be used as a driver fix.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** same pre/post ADB and Fastboot
+checks as `deferpin`, exit 0, no Power. After first reappearance the port
+dropped at +26.17 s and returned at +26.67 s.
+
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `nodirread` | `779b6125124faab0cedd67a36af3cb56ba8d95996c15b14edbeac0276ad67fd5` | 20:57:28.450 → 20:57:28.583 | 0.106 / 0.020 | 0.50 → 25.61 → 26.73 |
+
+**`INFERRED`:** the read or use of its result matters. Neither a specific
+pin nor the reason for the failure is established.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
