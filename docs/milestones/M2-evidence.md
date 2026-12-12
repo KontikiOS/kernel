@@ -512,6 +512,13 @@ checks as `deferpin`, exit 0, no Power.
 | Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
 |---|---|---|---|---|
 | `maskgpio` | `453a1a1002004d832fe43fa8837c2b77cb2dcdb819f71a5ab6b8823fc11cbe26` | 21:00:59.045 → 21:00:59.183 | 0.108 / 0.020 | 0.51 → 25.62 → 25.74 |
+| `maskpredev` | `a2004d0c4674eda5d7788098e414d4d7a9c721b4cb66132cc541e101ef8fa9ba` | 21:02:36.214 → 21:02:36.353 | 0.110 / 0.020 | 0.51 → 25.62 → 25.72 |
+
+`maskpredev` uses the masked DTB with the original `predev` Image.
+All eight traces dispatched the exact 110 targets (levels 0–5) and
+reached PSCI. The early board probe sequence and absence of direction
+reads were unchanged. On the reader, this DTB change alone restored the
+fast return relative to the original `predev`.
 
 ## What would prove `/init`
 
