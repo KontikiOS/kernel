@@ -37,6 +37,9 @@ done
 echo "${1##*/}" > UDC
 iface=$("$bb" cat functions/ncm.usb0/ifname)
 "$bb" ifconfig "$iface" 192.168.249.2 netmask 255.255.255.252 up
+if [ -x /bin/start-ssh ]; then
+    /bin/start-ssh || echo 'konos: SSH setup failed' > /dev/console
+fi
 
 {
     echo konos-ram-probe-v1

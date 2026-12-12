@@ -49,3 +49,70 @@ and reset after 100.44 s. An adjusted board-model run with 1152 MiB of
 backing RAM recorded 610 EL0 SVCs and no external aborts in 5 s. Neither
 test checks the reader's ABL, its USB controller, or a stock Android return.
 The source build has **not** been run on the reader.
+
+## SSH probe
+
+The optional `ssh-probe.config` adds devtmpfs, PTYs and Unix sockets.
+The existing NCM setup and HTTP marker remain. Dropbear binds only to
+`192.168.249.2:22`, accepts the owner's Ed25519 public key only, and
+disables SSH forwarding. Stock storage is disabled. `reboot-android`
+requests an immediate reboot, and the original **100 s fallback**
+still reboots even if SSH or USB is unavailable.
+
+Use the [locked ARM64 Debian packages](../../tools/boot/ssh-trixie-arm64.lock)
+from `https://snapshot.debian.org/archive/debian/20261212T000000Z/`.
+The hashes were checked against `main/binary-arm64/Packages.xz` and
+Trixie's signed `InRelease`. Verify the hashes before extracting each
+`.deb` with `dpkg-deb -x` into the same empty `DEBIAN_INPUTS` directory.
+Use a private per-reader build directory under `artifacts/`. Do not
+share the resulting images: they contain the private SSH **host** key.
+The private **client** key must never be copied into an image.
+
+```bash
+umask 077
+ssh-keygen -t ed25519 -f "$PRIVATE/client"
+dropbearkey -t ed25519 -f "$PRIVATE/host"
+dropbearkey -y -f "$PRIVATE/host" | awk '$1=="ssh-ed25519" {print $1,$2}' > "$PRIVATE/host.pub"
+python3 tools/boot/build_ssh_initramfs.py \
+  "$DEBIAN_INPUTS" "$PRIVATE/client.pub" "$PRIVATE/host" "$PRIVATE/ssh.cpio.gz"
+MAKEFLAGS=-j8 bash tools/boot/build_ram_kernel.sh \
+  "$PATCHED_LINUX" "$STOCK_BOOT" "$PRIVATE/ssh.cpio.gz" \
+  "$PRIVATE/ssh-board" tools/boot/ssh-probe.config
+```
+
+For the SSH QEMU test, build in another directory with `ssh-probe.config`
+and an additional fragment containing `CONFIG_NETDEVICES=y`,
+`CONFIG_NET_CORE=y`, `CONFIG_VIRTIO_MENU=y`, `CONFIG_VIRTIO_MMIO=y`
+and `CONFIG_VIRTIO_NET=y`. Run:
+
+```bash
+bash tools/boot/test_ssh_qemu.sh "$SSH_VIRT/Image" "$PRIVATE/client" \
+  "$PRIVATE/host.pub" 22249 "$PRIVATE/ssh-qemu-test"
+```
+
+**QEMU only:** The intended key ran commands and opened a real PTY;
+a different key was rejected with public-key as the only advertised
+authentication. A 64 KiB file made a round trip via SFTP and compared
+byte-for-byte. The SSH reboot command terminated QEMU with a kernel
+reset. This uses a loopback host port and a virtio NIC, not USB NCM.
+
+**Reader unverified:** Use the [hardware safety checklist](M2-handoff.md)
+and a fresh observer for 170 s. The host needs privileges to keep
+`192.168.249.1/30` on the single `cdc_ncm` interface belonging to the
+verified reader port for the SSH session. Check for overlapping routes,
+do not change other interfaces, and remove the temporary address if
+the interface remains after testing. The historical HTTP watcher exits
+and cleans up when it receives a response; it does not hold the link
+for SSH.
+
+```bash
+awk '{print "192.168.249.2",$1,$2}' "$PRIVATE/host.pub" > "$PRIVATE/known_hosts"
+ssh -F /dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile="$PRIVATE/known_hosts" -b 192.168.249.1 \
+  -i "$PRIVATE/client" root@192.168.249.2
+```
+
+Verify `uname -a`, PID 1, PTY and both SFTP directions using the same
+host-key pin. Run `reboot-android` and verify stock Android separately
+via ADB. Do not remove the watchdog or try a narrower GPIO mask before
+a stable physical session and a verified commanded return.

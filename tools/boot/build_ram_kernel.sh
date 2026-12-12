@@ -7,8 +7,8 @@ set -euo pipefail
 umask 077
 export LC_ALL=C TZ=UTC
 
-if [[ $# != 4 ]]; then
-    echo "Usage: $0 PATCHED_LINUX_6_12 STOCK_BOOT INITRAMFS.cpio.gz NEW_OUTPUT_DIR" >&2
+if [[ $# < 4 ]]; then
+    echo "Usage: $0 PATCHED_LINUX_6_12 STOCK_BOOT INITRAMFS.cpio.gz NEW_OUTPUT_DIR [CONFIG_FRAGMENT ...]" >&2
     exit 2
 fi
 
@@ -27,7 +27,7 @@ export KBUILD_BUILD_TIMESTAMP='Sun Nov 17 00:00:00 UTC 2024'
 export KBUILD_BUILD_USER=kontikios KBUILD_BUILD_HOST=ram-build KBUILD_BUILD_VERSION=1
 make_args=(-C "$linux" O="$out" ARCH=arm64 LLVM=1)
 [[ $(make -s "${make_args[@]}" kernelversion) == 6.12.0 ]]
-{ cat "$tools/mainline-probe.config"; echo 'CONFIG_INITRAMFS_SOURCE="initramfs.cpio.gz"'; } > "$out/fragment"
+{ cat -- "$tools/mainline-probe.config" "${@:5}"; printf '\n%s\n' 'CONFIG_INITRAMFS_SOURCE="initramfs.cpio.gz"'; } > "$out/fragment"
 make "${make_args[@]}" KCONFIG_ALLCONFIG="$out/fragment" allnoconfig
 for option in BLOCK MMC MODULES DRM FB; do
     ! grep -Eq "^CONFIG_$option=[ym]$" "$out/.config" || exit 1

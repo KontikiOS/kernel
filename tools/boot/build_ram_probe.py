@@ -28,7 +28,7 @@ def pad(data, alignment):
     return data + bytes(-len(data) % alignment)
 
 
-def initramfs(init, busybox):
+def initramfs(init, busybox, extra=()):
     ram = bytearray()
 
     def item(name, mode, content=b'', major=0, minor=0):
@@ -45,6 +45,8 @@ def initramfs(init, busybox):
     item('bin/busybox', stat.S_IFREG | 0o755, busybox)
     item('init', stat.S_IFREG | 0o755, init)
     item('httpd.conf', stat.S_IFREG | 0o644, b'A:192.168.249.1\nD:*\n')
+    for entry in extra:
+        item(*entry)
     item('TRAILER!!!', 0)
     return gzip.compress(ram, mtime=0)
 
