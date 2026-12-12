@@ -407,6 +407,29 @@ to port absent, `18d1:4ee2` and verified stock ADB `Kon_Tiki2 / 1 / 13752`
 | `nopop` | `299973033feb04b77f10c2d76a63ad261994c44765785ce7187cf084369f3ad5` | 20:40:33.133 → 20:40:33.262 | 0.102 / 0.018 | 0.51 → 26.12 → 26.23 |
 | `rootonly` | `b1ecc70f8c03fff05974f42db15dd6ab64ab74e526cde14abc65effa60582327` | 20:42:22.679 → 20:42:22.813 | 0.105 / 0.020 | 1.00 → 26.11 → 26.69 |
 
+### Early platform probes during recursion
+
+**QEMU only, not a new hardware boot.** Tracing `presubsys` with the
+adjusted board DTB yielded 12 platform driver registrations at
+`+0x1e3410`. Resolve the RELA pointers at `x0 + 40` (name) and `x0`
+(probe) relative to the image. Tracing all 12 callback entries with
+BSS `00` and `02` gave the same order:
+
+| Probe | Image offset | Distinct nodes seen at `+0x226018` so far |
+|---|---|---:|
+| `reg-dummy` | `+0x1b3d0c` | 0 |
+| `qcom-rpm-proc` | `+0x1a5e48` | 10 |
+| `gcc-sdm660` | `+0x1a5dd8` | 17 |
+| `qcom_hwspinlock` | `+0x22f348` | 29 |
+| `sdm660-pinctrl` | `+0x184e9c` | 31 |
+| `qcom_apcs_ipc` | `+0x22e314` | 69 |
+
+Both runs returned to `+0x3fe378` after 76 distinct nodes and reached
+the PSCI marker. The repeated APCS entry with BSS `02` was an IRQ
+resume (same ELR and registers). The last four callbacks are candidates
+for isolation below `/soc@0`; entry does not imply a successful probe
+or identify the failing operation on Qualcomm hardware.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
