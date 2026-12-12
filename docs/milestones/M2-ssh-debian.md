@@ -101,7 +101,28 @@ The exact board SSH image separately booted `/init` and rebooted after
 byte-identical to the source control. The adjusted board model recorded
 690 EL0 SVCs with no external aborts in 5 s; it does not test the gadget.
 
-**Reader unverified:** Use the [hardware safety checklist](M2-handoff.md)
+### First physical attempt: Fastboot transfer interrupted
+
+**`VERIFIED_DEVICE` (transport only):** On 2026-12-12 at 22:23:21 UTC,
+the `5,238,784`-byte SSH image (SHA-256
+`73de75b47123d3164079ec6e91994b03335730ff2dd488fb53f8f67f78f8ce16`)
+failed with `usb_read failed: No such device` during `Sending 'boot.img'`
+after the preflight passed. The reader disconnected and re-enumerated
+as Fastboot (`18d1:d00d`) on the same port within one second. There was
+no `Booting ... OKAY`, no NCM or HTTP marker, and no SSH connection.
+The 170 s observer did not see Android return. A separate `fastboot reboot`
+returned OKAY at 22:26:25 UTC; ADB verified stock `Kon_Tiki2 / 1 / 13752`
+at 22:26:51 UTC without Power recovery. This was not a Linux watchdog
+or SSH-commanded return. The image and private logs remain in `artifacts/`.
+
+**Unknown:** The disconnect does not establish a size limit or a kernel
+failure. The hardware-proven control was `4,108,288` bytes. Do not retry
+the failed transfer unchanged without a new transport hypothesis. Keep the
+same masked DTB and watchdog for the next QEMU-checked candidate.
+
+### Hardware checklist
+
+Use the [hardware safety checklist](M2-handoff.md)
 and a fresh observer for 170 s. The host needs privileges to keep
 `192.168.249.1/30` on the single `cdc_ncm` interface belonging to the
 verified reader port for the SSH session. Before entering Fastboot,
