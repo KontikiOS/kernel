@@ -155,7 +155,29 @@ the raw SSH exit code was not logged. The reset evidence is the request
 marker, prompt USB disconnect and verified ADB return, not an SSH exit
 code alone. The transfer succeeded for this smaller image; the original
 disconnect's cause and any exact Fastboot size limit remain unknown.
-Wrong-key rejection and sustained sessions remain unverified on hardware.
+
+### Three-minute SSH attempt and watchdog recovery
+
+`ssh-board-xz-300` changes only the watchdog delay in the unpacked
+initramfs from 100 s to 300 s. Its kernel config and DTB are unchanged.
+The packed SHA-256 is
+`bcace22140bf6284b8308beaffa29173a267d13c6bb233f100d32931e4f0edc6`.
+QEMU reached `/init` and reset after 300 s.
+
+**`VERIFIED_DEVICE`:** The reader ran this image at 22:55:40 UTC on
+2026-12-12. Host-key-pinned SSH rejected an unauthorized key; commands,
+PTY and bidirectional SFTP still passed. The kernel reported eight
+online CPUs and `2757296 kB` total RAM. A single SSH connection printed
+guest uptime at 4.32 s and 34.33 s, then timed out before the next
+sample. The reboot command was not sent. USB NCM remained enumerated
+until +302.35 s and the watchdog restored stock ADB at +327.52 s.
+
+**`INFERRED`:** On the host, NetworkManager started DHCP on the same
+NCM interface and reported `ip-config-unavailable` after 45 s, between
+the last reply and the missing sample. This makes host address loss the
+leading hypothesis; address presence was not recorded at that instant.
+Do not treat this as a proven Linux or USB stall. Keep the watchdog and
+repeat the stability test only after isolating host interface management.
 
 ### Hardware checklist
 
