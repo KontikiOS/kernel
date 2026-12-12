@@ -76,6 +76,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-preloop-v4` | [Skip `do_initcalls()`](M2-evidence.md#prelude-control), same marker at `+0x3e0e40` | `9d785b4947e8eb15e695ee509947a338d30e3a66e8496a2b1e35322475c3b287` | `20:30:01 UTC`: Android verified in `26.74 s` without Power. |
 | `diag-ng0-prepostcore-v4` | [Levels 0–1 only](M2-evidence.md#splitting-the-first-57-entries), 28 entries | `f1683f4ac54f5326d5c0a9a6538caabe8b0cfbb5946ee8febd9010f0b8637146` | `20:31:41 UTC`: Android verified in `26.67 s` without Power. |
 | `diag-ng0-prearch-v4` | Levels 0–2 only, 45 entries | `c709103a54acc93e7b821936b447197f27c8bd8335d2711cb69666c129b1b8a6` | `20:33:43 UTC`: Android verified in `26.69 s` without Power. |
+| `diag-ng0-arch6-v4` | First 6 of 12 `arch` entries, 51 total | `95f53f8fa3810bd77941acbf2cc3897cb44b7a727b6fd826d692070e8c5c8081` | `20:35:34 UTC`: Android verified in `25.75 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -86,7 +87,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Narrow the 12 `arch` entries and level 3 argument parsing while keeping the reset site fixed. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
+  1. Narrow `arch` entries 7–12 with [fixed-site prefix controls](M2-evidence.md#splitting-the-first-57-entries). Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---
