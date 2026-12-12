@@ -379,6 +379,24 @@ to `+0x3fe2b4`, matching
 (`simple-bus` at `+0x38ffa8`) for the call at `+0x3fe374`. The timing
 implicates this initcall or work it triggers, not a particular device.
 
+## Default platform population
+
+`nopop` differs from `presubsys` in exactly one instruction: replace
+`bl +0x22630c` at `+0x3fe374` with `nop` (`97f89fe6` → `d503201f`).
+The table, 57th entry and reset marker are intact. All eight GICv3
+traces showed the 57 targets in order, the `/firmware` and framebuffer
+lookups, NOP, `ret` at `+0x3fe384` and PSCI exit 0. Only the final
+default population call is omitted; this is a diagnostic, not a fix.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
+`product: sdm660` together, Sending and Booting OKAY, exit 0. Times
+to port absent, `18d1:4ee2` and verified stock ADB `Kon_Tiki2 / 1 / 13752`
+(matching pre-boot) are relative to command completion. No Power.
+
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `nopop` | `299973033feb04b77f10c2d76a63ad261994c44765785ce7187cf084369f3ad5` | 20:40:33.133 → 20:40:33.262 | 0.102 / 0.018 | 0.51 → 26.12 → 26.23 |
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
