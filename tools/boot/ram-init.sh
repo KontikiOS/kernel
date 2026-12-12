@@ -1,4 +1,7 @@
 #!/bin/busybox sh
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 KontikiOS contributors
+
 export PATH=/bin
 bb=/bin/busybox
 # Record entry independently of the USB transport, including in QEMU.

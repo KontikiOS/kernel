@@ -1,0 +1,109 @@
+# M2 diagnostic evidence: from the identity map to `/init`
+
+**Target:** ONYX BOOX Kon-Tiki 2, `Kon_Tiki2`, stock build `13752`, 2026-12-12 UTC.
+The [probe table](M2-ram-bringup.md#3-physical-early-boot--mmu-boundary-isolation-imagev4-instrumentation) identifies each boot image.
+The [full Russian lab record](https://github.com/KontikiOS/kernel/blob/a8cadda5a08a4fd46402a476ae63d243c03c6010/docs/milestones/M2-ram-bringup.md)
+preserves the original offset checks, QEMU commands and UTC observations. It predates the repository split. Its completed experiments are **not a queue of images to boot**.
+
+## Why the first translation failed in QEMU
+
+`B` denotes the physical base of the uncompressed v4 Image. Offsets below
+apply only to the [identified v4 binary](M2-ram-bringup.md), not a rebuild.
+The original uncompressed file ends at `B+0x72f808`. The byte used for
+`arm64_use_ng_mappings` at `B+0x735238` falls outside the file.
+
+**`VERIFIED_SOURCE` and static analysis:** Linux 6.12 reads the byte while
+building the initial identity map (`+0x3e5344`) and again in `map_fdt`
+(`+0x3e4eb0`). Both precede the BSS clear in `__pi_early_map_kernel`.
+The later read at `+0x3e4f2c` is **after** the clear. Only the two earlier
+loads were replaced with zero in the full diagnostic Image. For a rebuild
+use [upstream fix 363cd2b81cfd](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552).
+
+**QEMU 11.1.4 only:** Traces of table writes were checked over 1,936 pages
+in `[B+0x10000, B+0x7a0000)` at three placements: `0x40200000`,
+`0x40208000` and `0x40280000`. At the last placement, injecting `0x02`
+at `0x409b5238` set bit 12 through the shifted OR. The descriptor changed
+from `0x0040000040654783` to `0x0040000040655783`. The CPU fetched zeros
+from the next page instead of `isb` at `0x40654558`.
+
+| Control | No injection | Injected `0x02` |
+|---|---|---|
+| Original MMU roundtrip | PSCI, exit 0 | `udf #0`, timeout, exit 124 |
+| `nom` (translation off) | PSCI, exit 0 | PSCI, exit 0 |
+| `ng0` (first load forced to zero) | PSCI, exit 0 | PSCI, exit 0 |
+
+This depends on placement. At `B=0x40208000` the marker used a 2 MiB block,
+not a 4 KiB page. The BOOX load address, initial byte and actual descriptor
+are **`UNKNOWN`**. The emulator demonstrates a mechanism, not a measurement
+of the physical failure.
+
+## Why reset did not prove `/chosen` was readable
+
+**QEMU only:** With `B=0x40280000` and the board DTB at `0x45010000`,
+keep the first correction and vary only the second load and initial byte.
+
+| `map_fdt` load | Initial byte | `x4` at `map_range` | `fdt_path_offset` for `/chosen` |
+|---|---|---|---|
+| Original | No injection | `0x0068000000000703` | `0x148` |
+| Original | `0x02` | `0x0068000000001703` | `−9` |
+| Forced zero | Either | `0x0068000000000703` | `0x148` |
+
+All four runs reset via PSCI, **including the failed lookup**. The physical
+`post-map` return therefore does not establish a successful FDT parse.
+
+## Entry marker versus full kernel
+
+The `start` control replaced the first instruction of `start_kernel`
+at `+0x3e02b4` with `br x27`. It returned to the identity map at
+`B+0x3d45b4` before restoring `SCTLR_EL1` from `x28` (`x9` was clobbered
+by the C call). The marker checked EL1 again. It did not execute the
+function body. The reset path itself can fail: in QEMU with virtualization
+off, the hard-coded SMC raised `Undefined Instruction` **after** entry.
+HVC worked in that emulator control only; it is not a change for BOOX.
+
+| Uncompressed payload | SHA-256 |
+|---|---|
+| `diag-ng0-start-v4` with entry marker | `ae4b6345ddab6373ba31f16caa135b44510bc752bb99deea10af90439a9d1b27` |
+| `diag-ng0-init-v4` without marker | `e6d67dcb796916bae4674ee45e159f5bfd8d5f24e7db7c8d6c2afabde325df24` |
+
+**Host check:** The embedded gzip stream at `[+0x4279d0, +0x608143)`
+expanded to 4,098,364 bytes, SHA-256
+`f0e2381bf2b8868485e23e4e01f7c1a0ad6c69e1264f0369c2d08dec7db7d9e3`.
+The two `newc` archives contained exactly one `init`, identical to
+[`ram-init.sh`](../../tools/boot/ram-init.sh). `rdinit=/init` does not
+select the separate `/debian-smoke` test.
+
+**QEMU `virt` DTB, not BOOX:** The full kernel printed
+`konos-ram-probe-v1 pid=1 uid=0` and rebooted after about 100 s in all
+four cases: untouched tail, injected `0x02`, tail filled with `0xa5`,
+and EL1 with `0x02` and the exact `MAINLINE_CMDLINE`. The clean trace
+went from `0x40654420` to `0xffff8000804670f4` (`__primary_switched`)
+and `0xffff8000804602b4` (`start_kernel`). This does not test the BOOX UDC.
+
+### Physical observations (`VERIFIED_DEVICE`)
+
+Both sessions started in Android `Kon_Tiki2 / 1 / 13752`. Fastboot reported
+`unlocked: yes` and `product: sdm660` in one process per session. Elapsed
+times start at Fastboot command completion.
+
+| UTC | Observation |
+|---|---|
+| 15:48:24.508 | `start`: Sending OKAY 0.104 s, Booting OKAY 0.020 s, exit 0. |
+| 15:48:50.984 | ADB confirmed stock Android at 26.26 s without Power. Exact reset source unknown. |
+| 15:53:51.000 | `init`: Sending OKAY 0.106 s, Booting OKAY 0.016 s, exit 0 at 15:53:51.224. |
+| 15:55:21.107 | USB `05c6:900e` observed at 89.88 s. This is not the `05c6:9008` EDL observation. |
+| 15:56:41.471 | No verified Android return within 170 s. No NCM or HTTP marker observed. |
+| 15:57:58.389 | After manual Power recovery, `18d1:4ee2` and ADB `device / Kon_Tiki2 / 1 / 13752`. |
+
+## What would prove `/init`
+
+The timer starts before USB setup. A reset alone cannot identify PID or UID.
+For the network test, require the expected NCM device `1d6b:0104` on the
+same physical port, an unambiguous interface and an HTTP response from
+`192.168.249.2:8080` containing **both** `konos-ram-probe-v1` and
+`pid=1 uid=0 kernel=…`. Verify Android return separately. The failed
+session never configured a host address. **`UNKNOWN`:** whether `/init`
+ran, whether the gadget bound, and why `05c6:900e` appeared.
+
+The next control must distinguish kernel progress independently of NCM.
+Follow the [current handoff](M2-handoff.md); do not resend the previous images.

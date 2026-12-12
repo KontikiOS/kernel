@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 KontikiOS contributors
+
 """Build the unsigned, RAM-only Kon-Tiki 2 BusyBox probe from pinned inputs."""
 
 import argparse

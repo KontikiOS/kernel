@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 KontikiOS contributors */
+
 	.text
 	/* Probe v4's SCTLR write without leaving the identity-mapped page. */
 	mrs	x10, CurrentEL

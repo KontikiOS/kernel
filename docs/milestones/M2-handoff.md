@@ -6,18 +6,20 @@
 > - `diag-sctlr-roundtrip-v4` (`2d6a4c74...`), `diag-sctlr-noi-v4`, `diag-sctlr-noc-v4`, and `diag-post-mmu-v4` all stalled within 75 s on physical hardware and must **not** be repeated.
 > - Positive marker controls (`diag-sctlr-nom-v4` `26.18 s`, `diag-idmap-ng0-v4` `26.68 s`, `diag-ng0-pre-ret-v4` `25.29 s`, `diag-ng0-post-ret-v4` `26.22 s`, `diag-ng0-post-map-v4` `25.21 s`, `diag-ng0-high-v4` `26.28 s`, `diag-ng0-start-v4` `26.26 s`) already succeeded and need no repetition.
 
-Reference verified baseline control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d  konos-mainline-probe.img`), documented in [M2 RAM Bring-Up](M2-ram-bringup.md#start_kernel-entry-diag-ng0-start-v4). It tests `start_kernel` entry and EL1 return rather than booting Debian userspace.
+Historical control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d  konos-mainline-probe.img`), documented in [M2 evidence](M2-evidence.md#entry-marker-versus-full-kernel). It tests entry, not the body of `start_kernel`. **Do not use this hash to authorize a new probe.**
 
 ## Host Prerequisites & Pre-Boot Protocol
 
 1. Require `adb`, `fastboot` (`37.0.1-android-tools`), `timeout`, and a reliable data USB cable with only **one** Android/Fastboot device connected and the owner ready to perform manual Power recovery if needed.
 2. Verify boot image SHA-256 and baseline stock Android state over ADB (`Kon_Tiki2`, `sys.boot_completed=1`, build `13752`):
    ```bash
-   printf '%s  %s\n' <EXPECTED_SHA256> konos-mainline-probe.img | sha256sum -c &&
+   printf '%s  %s\n' "${EXPECTED_SHA256:?Set the reviewed new image digest}" konos-mainline-probe.img | sha256sum -c &&
    timeout -k 1s 5s adb -d get-state &&
    timeout -k 1s 5s adb -d shell 'getprop ro.product.device; getprop sys.boot_completed; getprop ro.build.version.incremental'
    ```
-3. Pin `target` to the physical USB port of the single Kon-Tiki 2 (for example `target=usb:3-3` on the current host).
+   Stop unless the output is `OK`, `device`, `Kon_Tiki2`, `1`, `13752`. Identical filenames do not identify images.
+
+3. Pin `target` to the physical USB port of the single Kon-Tiki 2 (for example `target=usb:3-3` on the current host). Never copy a port number from another host. Stop if the port changes or is ambiguous.
 4. **USB LPM Host Quirk (`18d1:d00d:k`):** On this Linux host, consecutive `fastboot getvar` operations required temporary USB quirk `18d1:d00d:k` (`quirks=0x400`) configured **before** Fastboot enumerates (disabling LPM after connection failed). Restore default host USB quirks after testing.
 5. **Single-Process Fastboot Verification:** Enter Fastboot (`timeout -k 1s 5s adb -d reboot bootloader`) and query both `unlocked` and `product` in **one** `fastboot` invocation (two separate `getvar` invocations in sequence fail on the second command on this ABL; note `fastboot 37.0.1` can exit `0` even on remote command failure, so validate stdout strictly):
 
@@ -41,7 +43,7 @@ Reference verified baseline control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7
 
 ## Executing One RAM-Only Probe
 
-Only after `Pre-boot checks passed`, run **one** `fastboot boot` command (never use `flash`, `erase`, `oem`, or AVB modifications):
+Only after `Pre-boot checks passed` in this session, recheck the new image digest and the same Fastboot connection. Never combine partial results across sessions. Run **one** `fastboot boot` command (never use `flash`, `erase`, `oem`, or AVB modifications):
 
 ```bash
 timeout -k 2s 25s fastboot -s "${target:?Missing Kon-Tiki 2 USB port}" boot ./konos-mainline-probe.img
@@ -51,5 +53,7 @@ Note that `Sending ... OKAY` and `Booting ... OKAY` confirm only USB/Fastboot pr
 
 ## Recovery Workflow
 
+- Record UTC, SHA-256, both Fastboot results, exit status, USB transitions and time to **verified ADB** from command completion. Historical observation windows were 75 s for early markers and 170 s for the full kernel. A short marker timeout would miss the 100 s `/init` reboot timer.
+- A USB ID alone is not success. For a full probe, require the [HTTP marker](M2-evidence.md#what-would-prove-init) separately from the return to Android. On loss of contact recover Android first; never retry the image to collect a missing observation.
 - **If stuck in Fastboot on the same port:** run `timeout -k 1s 5s fastboot -s "$target" reboot`.
 - **If USB drops (`05c6:900e` or silent hang):** hold **Power ~20 s** to force hardware reset, release, wait a few seconds, then press **Power ~3 s** to boot back into stock Android, and verify `Kon_Tiki2` / `sys.boot_completed=1` / `13752` via ADB before attempting anything else. Never blindly re-upload a failed image in the same session.

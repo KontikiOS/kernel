@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 KontikiOS contributors
+
 """Build an unsigned legacy v0 mainline Image.gz-dtb boot image from pinned stock geometry."""
 
 import argparse

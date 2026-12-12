@@ -1,3 +1,6 @@
+/* SPDX-License-Identifier: MIT */
+/* Copyright (c) 2026 KontikiOS contributors */
+
 /* Freestanding AArch64 smoke check for getrandom(2) and futex(2) syscalls. */
 
 static long sys3(long n, long a0, long a1, long a2)

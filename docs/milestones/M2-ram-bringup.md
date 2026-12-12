@@ -6,8 +6,8 @@
 > [!IMPORTANT]
 > **QEMU vs. Physical Hardware Boundary:**
 > - **Host QEMU 11.1.4 (`virt`) verified:** Full `Image.gz` (`Linux 6.12` `LLVM=1`), built-in `initramfs` (`tools/boot/ram-init.sh` → `konos-ram-probe-v1 pid=1 uid=0`), Debian 13 ARM64 dynamic `dash` (`konos-debian13-dash-ok`), `getrandom(2)`/`futex(2)` (`konos-syscall-smoke-ok`), and 100 s watchdog reboot. QEMU does **not** emulate Kon-Tiki 2 ABL, SDM636 PMIC/USB PHY, or E-Ink.
-> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`) verified:** Stock RAM-only boot (`v0`), ABL `chosen` argument/initrd handoff (`skip_initramfs`), early boot execution confirmed step-by-step through `primary_entry`, `__enable_mmu` (`SCTLR_EL1.M: 0 → 1 → 0` after fixing early BSS reads), `__pi_early_map_kernel`, `__primary_switched`, and **`start_kernel` entry** (`diag-ng0-start-v4` returned via PSCI marker in `26.26 s`).
-> - **Physical hardware blocker (`UNKNOWN`):** Full uninstrumented boot past `start_kernel` (`diag-ng0-init-v4`) enumerated `05c6:900e` at `t=89.88 s` and did not bring up USB NCM (`1d6b:0104`) or Android within `170 s`. Debian, E-Ink, and USB NCM are **not** working on physical hardware yet.
+> - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** Stock RAM boot, observed `/chosen` arguments and initrd range, and automatic Android returns from successive diagnostic images up to the **`start_kernel` entry marker** (`26.26 s`). These observations are not a CPU trace.
+> - **Physical hardware blocker:** With `diag-ng0-init-v4`, USB `05c6:900e` appeared at `t=89.88 s`. No NCM (`1d6b:0104`) or Android return was observed within `170 s`. The cause and execution of `/init` remain **`UNKNOWN`**. See [diagnostic evidence](M2-evidence.md).
 
 ---
 
@@ -15,7 +15,7 @@
 
 - **Stock control (`18:50:58 UTC`, `VERIFIED_DEVICE`):** Re-verified OTA `boot.img` (`12,973,352` B, `bfb6f6e5...`); `fastboot boot` returned `OKAY` and booted stock Android (`uptime 19.70 s`).
 - **Stock kernel + appended DTB inspection (`VERIFIED_SOURCE`):** `tools/root/inspect_image.py` + `tools/discovery/inspect_boot.py` confirmed identical `Image` (`35,285,000` B, SHA-256 `13980d0b2c3922fd9cc726cb189173616e3c39f3305852d7212af331cb49a412`), `gzip` payload (`12,965,103` B, `bc7a1e37...`), and DTB (`300,808` B, SHA-256 `f41ce09a488883e0ec7df9433340e401c29bb9b4562c26edbe38330a796d4f12`).
-- **BusyBox static initramfs (`v1`):** Built from Debian 13 ARM64 `busybox-static_1:1.37.0-6+b9_arm64.deb` (`c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c`, verified via Debian Archive `InRelease` + `readelf` no `PT_INTERP`) using `tools/boot/build_ram_probe.py`. Added `rdinit=/init konos_probe=1`, initramfs size `1,016,900` B (`konos-mainline-probe.img` `5ec1395e9f95b997bd17f2ad2e54cf42ae8142a24a6a38dc0c8de0e98670cbc1`).
+- **BusyBox static initramfs (`v1`):** Built from Debian 13 ARM64 `busybox-static_1:1.37.0-6+b9_arm64.deb` (`c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c`, verified via Debian Archive `InRelease` + `readelf` no `PT_INTERP`) using `tools/boot/build_ram_probe.py`. Added `rdinit=/init konos_probe=1`, initramfs size `1,016,900` B (`konos-ram-probe.img` `5ec1395e9f95b997bd17f2ad2e54cf42ae8142a24a6a38dc0c8de0e98670cbc1`).
 - **Physical `v1` run (`18:53:59–18:54:34 UTC`, `VERIFIED_DEVICE`):** `fastboot boot` → `Sending`/`Booting OKAY`, booted stock Android in `19.82 s` (faster than 100 s probe watchdog). Live DT `/chosen/bootargs` showed `konos_probe=1`, `rdinit=/init`, **and `skip_initramfs`**, while `linux,initrd-end - linux,initrd-start == 1,016,900 B` — proving ABL accepts unsigned legacy v0 images and passes the external ramdisk range, but `skip_initramfs` causes the stock kernel to bypass external initramfs (`LineageOS` `init/initramfs.c`).
 
 ---
@@ -39,12 +39,13 @@
 
 ## 3. Physical Early-Boot & MMU Boundary Isolation (`Image.v4` Instrumentation)
 
-All diagnostic probes packed identical `Image.v4` layout (`4,108,288` B, uncompressed `Image` `7,534,600` B SHA-256 `366b29878900f4dfc44de3e1b753423debde5d12bacacfb1e999921156ea933c`, `Image.image_size=0x7a0000`) with PSCI `SYSTEM_RESET` (`smc #0` `w0=0x84000009` + `PS_HOLD` fallback) reset markers placed at single candidate checkpoints. Every run used `18d1:d00d:k` (`quirks=0x400`) and single-process `fastboot getvar unlocked getvar product`.
+For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,600` B, SHA-256 `366b29878900f4dfc44de3e1b753423debde5d12bacacfb1e999921156ea933c`, header `image_size=0x7a0000`. The table identifies **packed boot images**, not the original Image. Earlier standalone controls used different payloads. The final `diag-ng0-init-v4` has no reset marker.
 
 | Probe | Checkpoint / Patch (Offsets relative to `_text`) | Boot SHA-256 | Hardware Outcome (`VERIFIED_DEVICE`) |
 |---|---|---|---|
 | `psci-stub-boot` | Standalone minimal ARM64 Image issuing PSCI `SYSTEM_RESET` | `6aff5c4ed241467c13bd0f81fed4bf7d19bc5c3c9d3afc8cbc95945637f0969f` | Returned Android USB at `25 s` without Power |
-| `diag-kinit-boot` / `diag-startk-boot` | `emergency_restart()` after `kthreadd_done` / `setup_arch()` | `e6a36b17...` / `6866245f...` | Hung (`60 s+`, relies on unverified reset handler) |
+| `diag-kinit-boot` | `emergency_restart()` after `kthreadd_done` | `e6a36b177b610244cb37bb758cf43ced9008cdcede4bb0342f4d94ba1c7f1c06` | No NCM or Android; reset handler unverified |
+| `diag-startk-boot` | `emergency_restart()` after `setup_arch()` | `6866245fdaabc7d211ee649d6d0375579ce1bf2a9f3cff9ec84b313b05ab0463` | No NCM or Android in ~60 s; reset handler unverified |
 | `diag-startkernel-smc` | Direct `smc #0` at `start_kernel()` entry (`22:04 UTC`) | `c9994f13c9d9085e917ca7dfb422b9a26936f325892f645cbf2fb50683e241a5` | Hung `65 s+`; manual Power reset |
 | `diag-primary-entry-v4` | `52 B` reset stub at `primary_entry` (`+0x3d4038`) | `c68c1c72d4f499f572a2366a851da6a1c6b9a756a88f031c18d5c9fba03049e2` | **Returned Android (`26 s`, `22:20:52 UTC`)** |
 | `diag-pre-mmu-v4` | Reset stub before `__enable_mmu` in `__primary_switch` (`+0x3d43fc`) | `c554989d2946b658ea57f24b31bed6a22e7fe1bf9c2c2a39a4c946eed6c79bc3` | **Returned Android (`27 s`, `22:28:10 UTC`)** |
@@ -62,8 +63,8 @@ All diagnostic probes packed identical `Image.v4` layout (`4,108,288` B, uncompr
 | **`diag-ng0-start-v4`** | Full `__primary_switched` + `finalise_el2`, marker replacing first instruction of `start_kernel` (`+0x3e02b4`) | `72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d` | **Returned Android (`26.26 s`, `15:48:24 UTC`)** |
 | **`diag-ng0-init-v4`** | Full `Image.v4` with only the 2 early BSS reads (`+0x3e5344`, `+0x3e4eb0`) zeroed; no marker | `b52c332964d20669f7abd8850253f741388b530876b59c85fcafabb372cd0974` | `15:53:51 UTC`: `t=89.88 s` enumerated USB `05c6:900e` (no NCM/Android in `170 s`); Power restored Android (`15:57:58 UTC`). |
 
-### Root Cause Found: Uninitialized Early BSS Reads (`arm64_use_ng_mappings`)
-**`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet `__pi_create_init_idmap` (`+0x3e5344`, reading `B+0x735238`, beyond end of `Image` at `+0x72f808`) and early kernel mapping (`+0x3e4eb0`) read it **before** `.bss` is cleared (`[B+0x72f808, B+0x795000)` in `__pi_early_map_kernel`). Non-zero dirty RAM in `.bss` adds `0x1000` (`orr x22, x9, x8, lsl #11`), corrupting the initial idmap PTE (`0x0040000040655783` instead of `0x0040000040654783` reproduced in QEMU with `0x02` preloaded at `0x409b5238`). Upstream fix [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) moves `arm64_use_ng_mappings` into `.data` via `__read_mostly` — always use that source fix when rebuilding Linux 6.12 cleanly rather than binary patching.
+### Early BSS reads: source defect and QEMU reproduction
+**`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
 
 ---
 
@@ -71,14 +72,14 @@ All diagnostic probes packed identical `Image.v4` layout (`4,108,288` B, uncompr
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) directly in the Linux 6.12 tree and isolate where execution halts between `start_kernel` entry and `/init` (`05c6:900e` diagnostic trap — check `pstore`/`ramoops`, watchdog/timer, and PSCI/SDM636 early init before USB DWC3).
+  1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild. Isolate progress between `start_kernel` entry and `/init` independently of USB. The observed `05c6:900e` does not identify a faulting instruction or reset cause. Do not repeat `diag-ng0-init-v4`.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---
 
 ## 5. Host Reproducibility (Build & QEMU)
 
-Tested on Linux with `clang 23.1.5` (`LLVM=1`), `qemu-aarch64-static`, and `qemu-system-aarch64 11.1.4` (no physical device needed):
+Historical host build outline, **not a standalone script**. The [original input manifest and build notes](https://github.com/KontikiOS/kernel/blob/a8cadda5a08a4fd46402a476ae63d243c03c6010/docs/milestones/M2-ram-bringup.md#L1313-L1352) include full Debian package hashes. Use a private working directory under `artifacts/`, resolve `tools/boot` relative to this repository and run kernel build steps in the separate Linux tree. Each packager requires a **new** output directory. No physical device is needed.
 
 ```sh
 # 1. Unit tests for image packagers
@@ -107,7 +108,7 @@ clang -E -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
   -I<linux>/arch/arm64/boot/dts -I<linux>/include \
   tools/boot/sdm636-onyx-kontiki2-review.dts | \
   <linux>/scripts/dtc/dtc -I dts -O dtb -o board.dtb -
-python3 tools/boot/build_mainline_boot.py STOCK_BOOT Image.gz board.dtb OUT_DIR
+python3 tools/boot/build_mainline_boot.py STOCK_BOOT Image.gz board.dtb MAINLINE_OUT_DIR
 ```
 
 ### Offline `diag-pre-sctlr-v4` & `diag-sctlr-roundtrip-v4` Verification

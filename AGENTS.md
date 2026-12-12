@@ -7,4 +7,4 @@
 - Keep raw builds, vmlinux symbols, binaries, and private device logs in gitignored `artifacts/`. Commit only DTS, configs, builder scripts, tests, and sanitized documentation.
 - Strictly distinguish **QEMU host results** from **physical hardware (`VERIFIED_DEVICE`)** results, `VERIFIED_SOURCE`, `INFERRED`, and `UNKNOWN`.
 - Always confirm stock Android (`Kon_Tiki2`, `sys.boot_completed=1`, build `13752`) via ADB before and after every physical probe, use explicit timeouts, and never repeat an unresponsive boot image blindly without isolating a single diagnostic change.
-- Licensing: [`tools/boot/sdm636-onyx-kontiki2-review.dts`](tools/boot/sdm636-onyx-kontiki2-review.dts) is licensed `GPL-2.0-only` (matching Linux kernel DT includes). Keep third-party kernel trees out of this repo.
+- Licensing: Host tools/tests in `tools/boot/` are MIT; the review DTS and kernel config fragment are `GPL-2.0-only`; original documentation is CC-BY-SA-4.0. See the repository README and license texts. Keep third-party kernel trees out of this repo.

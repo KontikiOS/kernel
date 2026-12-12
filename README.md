@@ -32,7 +32,7 @@
 
 ### Toolchain & Prerequisites (Host Build)
 - Tested host toolchain: **`clang` `23.1.5` (`LLVM=1`)**, `lld`, `llvm-objcopy`, `llvm-nm`, `llvm-objdump`, `dtc` (`1.7.0`), Python `3.10+`, `adb`, `fastboot` (`37.0.1-android-tools`), `qemu-aarch64-static`, `qemu-system-aarch64` (`11.1.4`).
-- External inputs stored privately in `artifacts/` (never committed): `linux-6.12.tar.xz` (`b1a2562b...`), stock OTA `boot.img`, Debian 13 `busybox-static`, `dash`, and `libc6` `.deb`s (see [M2 Report](docs/milestones/M2-ram-bringup.md#host-reproducibility-build--qemu)).
+- External inputs stored privately in `artifacts/` (never committed): `linux-6.12.tar.xz` (`b1a2562b...`), stock OTA `boot.img`, Debian 13 `busybox-static`, `dash`, and `libc6` `.deb`s (see [M2 Report](docs/milestones/M2-ram-bringup.md#5-host-reproducibility-build--qemu)).
 
 ### Host Unit Tests & Current Boot Workflow
 ```sh
@@ -47,7 +47,8 @@ python3 -m unittest discover -s tools/boot -v
 ## Repository Structure
 
 - [`docs/research/mainline-feasibility.md`](docs/research/mainline-feasibility.md) — Linux 6.12 `sdm636.dtsi` vs Note Air 1 (`GlassineOS/linux`) and Kon-Tiki 2 subsystem portability assessment
-- [`docs/milestones/M2-ram-bringup.md`](docs/milestones/M2-ram-bringup.md) — Complete M2 experimental log: QEMU verification, DT memory/USB audit, BSS early-load diagnosis (`363cd2b81cfd`), all `diag-*` SHA-256s/offsets, and build reproduction scripts
+- [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
+- [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
@@ -57,8 +58,9 @@ python3 -m unittest discover -s tools/boot -v
 
 ## Licensing & Attribution
 
-- [`tools/boot/sdm636-onyx-kontiki2-review.dts`](tools/boot/sdm636-onyx-kontiki2-review.dts) carries **`SPDX-License-Identifier: GPL-2.0-only`** (matching upstream Linux `arch/arm64/boot/dts/qcom/*.dtsi`).
-- Remaining original tooling and docs in `tools/boot/` and `docs/` do not yet carry a repository-wide `LICENSE` file (owner selection pending; **`GPL-2.0-only`** is recommended for `KontikiOS/kernel` given Linux DTS/Kconfig/kernel-header alignment).
+- Original host utilities and tests in `tools/boot/` are **MIT**; see [`LICENSE`](LICENSE) and file-level SPDX notices.
+- Kernel DTS and config are **GPL-2.0-only**; see [`COPYING`](COPYING) and their SPDX notices. Third-party Linux source is not included.
+- Original documentation is **CC-BY-SA-4.0**; see [`LICENSE-DOCS`](LICENSE-DOCS). These licenses do not cover third-party firmware, binaries or cited source material.
 
 ## Related KontikiOS Repositories
 
