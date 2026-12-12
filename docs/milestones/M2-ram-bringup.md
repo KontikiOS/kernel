@@ -83,7 +83,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Recover and verify Android before any further RAM boot. Check the prelude to `do_initcalls()` before subdividing levels 0–3. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
+  1. Recover and verify Android before any further RAM boot. The [prelude control](M2-evidence.md#prelude-control) is QEMU-only so far. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---

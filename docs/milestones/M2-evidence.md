@@ -295,6 +295,26 @@ does not identify the reset source. Check the `do_basic_setup()` prelude
 and reset path before subdividing the first 57 entries. Asynchronous work
 and a failed marker remain possible. No physical trace proves dispatch.
 
+## Prelude control
+
+`diag-ng0-preloop-v4` keeps the reset site at `+0x3e0e40` so a change
+of marker address cannot account for a difference from `presubsys`.
+Only two words differ from that Image: restore the stock loop bound
+(`7100229f` at `+0x3e0ef8`) and replace `bl +0x3e0ea4` at `+0x3e0e98`
+with `nop` (`94000003` → `d503201f`). This skips all of `do_initcalls()`,
+including its command-line allocation and parsing, not the earlier
+pre-SMP initcalls. It is not a bootable userspace configuration.
+
+**QEMU only:** All eight GICv3 traces showed both calls at `+0x3e0e90`
+and `+0x3e0e94`, then the NOP and `ret` at `+0x3e0ea0` to the marker.
+No `do_initcalls()` entry or `do_one_initcall()` dispatch between
+`do_basic_setup()` and reset. All exited via PSCI with status 0.
+
+| Artifact | SHA-256 |
+|---|---|
+| Image | `a6ed082a02fe4b7692177b234a75a9ac7ef9c8c7a1dc2400056a16d1d616da2a` |
+| Boot v0 | `9d785b4947e8eb15e695ee509947a338d30e3a66e8496a2b1e35322475c3b287` |
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.
