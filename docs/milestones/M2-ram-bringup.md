@@ -69,6 +69,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-unmask-v4` | Inline PSCI at `+0x3e0448`, instead of enabling local IRQs | `426e90aa0308496a7175d50dbe14c0457d28b4f8835e13631b700223d27f264e` | `20:07:23 UTC`: Android verified in `26.68 s` without Power. |
 | `diag-ng0-rest-v4` | Inline PSCI at `+0x344368`, `rest_init()` entry | `0210d8f0c7cd2c094b2c50d818f5fa3bb7ca7163008b508507eaeeb0eddbcfdc` | `20:08:41 UTC`: Android verified in `26.21 s` without Power. |
 | `diag-ng0-presmp-v4` | Inline PSCI at `+0x3e0e28`, before `smp_init()` | `7f62e1747d10fed58258bebd55fa4d57ee2560a76e3a90dcf20dcb80220b9d71` | `20:10:12 UTC`: Android verified in `26.68 s` without Power. |
+| `diag-ng0-basic-v4` | Inline PSCI at `+0x3e0e3c`, before `do_basic_setup()` | `b9de0377eb63ae1ea2462b6ff09394cca69c0942c0ea195d929ea34be221d345` | `20:11:28 UTC`: Android verified in `25.74 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.

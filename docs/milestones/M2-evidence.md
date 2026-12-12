@@ -190,6 +190,12 @@ after the pre-SMP initcall loop. The original callee references
 `smp: Bringing up secondary CPUs ...` at `+0x3c1220`. This is kernel
 code in the init task, not execution of the userspace `/init` script.
 
+`basic` leaves the SMP call intact and stops at `+0x3e0e3c`, before
+`do_basic_setup()`. Eight single-vCPU traces reached the marker. An
+additional four-vCPU `virt` run recorded exceptions on CPUs 0–3 and
+the marker SMC on CPU 0 (exit 0; no serial output). A return from
+`smp_init()` does not show how many BOOX cores actually came online.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -204,6 +210,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 | `unmask` | `fd7b4bb64543e83640b1c9c3fd73ded1cda9b274dc92f32f4e4a4dc39d7d4657` | 20:07:23.566 → 20:07:23.700 | 0.104 / 0.020 | 0.51 → 26.62 → 26.68 |
 | `rest` | `79bab7f976873134ef6d4746d0bdf9ce879592e25eca82450ae9f3117eebb22a` | 20:08:41.532 → 20:08:41.666 | 0.104 / 0.020 | 0.50 → 26.11 → 26.21 |
 | `presmp` | `009ed36a180836e660969909fb13732626dc0a82d9380932a477baa9054a809d` | 20:10:12.211 → 20:10:12.347 | 0.106 / 0.020 | 1.00 → 26.62 → 26.68 |
+| `basic` | `4ed0fc5f3bbe0bb5939bdaa55b79d4589ba0cec3ea9ceaea887e937e8efa77a8` | 20:11:28.629 → 20:11:28.766 | 0.108 / 0.020 | 0.50 → 25.61 → 25.74 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.
