@@ -183,6 +183,13 @@ The original BOOX timer and GIC mappings are not tested by QEMU.
 after it, followed by the call at `+0x3e0510` and the marker at `+0x344368`
 (`rest_init` entry). The marker preempts creation of the init task.
 
+`presmp` reached `kernel_init` (`+0x344420`), returned from the
+`kthreadd_done` wait and entered `kernel_init_freeable` (`+0x3e0d84`)
+in all eight traces. The marker replaces `bl +0x3ee1f0` at `+0x3e0e28`
+after the pre-SMP initcall loop. The original callee references
+`smp: Bringing up secondary CPUs ...` at `+0x3c1220`. This is kernel
+code in the init task, not execution of the userspace `/init` script.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -196,6 +203,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 | `preirq` | `a578e311be8692ff47d801431372cef58916390147aa4c8a6f3297759f790f37` | 20:05:48.091 → 20:05:48.230 | 0.109 / 0.020 | 1.01 → 26.12 → 26.69 |
 | `unmask` | `fd7b4bb64543e83640b1c9c3fd73ded1cda9b274dc92f32f4e4a4dc39d7d4657` | 20:07:23.566 → 20:07:23.700 | 0.104 / 0.020 | 0.51 → 26.62 → 26.68 |
 | `rest` | `79bab7f976873134ef6d4746d0bdf9ce879592e25eca82450ae9f3117eebb22a` | 20:08:41.532 → 20:08:41.666 | 0.104 / 0.020 | 0.50 → 26.11 → 26.21 |
+| `presmp` | `009ed36a180836e660969909fb13732626dc0a82d9380932a477baa9054a809d` | 20:10:12.211 → 20:10:12.347 | 0.106 / 0.020 | 1.00 → 26.62 → 26.68 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.
