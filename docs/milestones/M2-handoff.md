@@ -2,6 +2,7 @@
 
 > [!CAUTION]
 > **Historical safety stops — do NOT re-run previously tested diagnostic images blindly:**
+> - **`diag-ng0-defergcc-v4`** (`2026-12-12 20:51:18 UTC`): [deferring GCC alone](M2-evidence.md#defer-gcc-only) still produced `05c6:900e` at +89.88 s. Do not repeat. Verify stock Android after Power recovery.
 > - **`diag-ng0-presubsys-v4`** (`2026-12-12 20:25:37 UTC`): [levels 0–3 only](M2-evidence.md#split-before-subsys), `05c6:900e` at +89.88 s, no Android in 120 s. Recover stock Android before any further physical work. Do not repeat.
 > - **`diag-ng0-predev-v4`** (`2026-12-12 20:13:11 UTC`): [no Android in 75 s, then `05c6:900e`](M2-evidence.md#stop-before-device-initcalls). Do not repeat. Recover and verify stock Android first. For future initcall probes observe at least 120 s when Android does not return: the old 75 s window misses this transition.
 > - `diag-ng0-init-v4` (`2026-12-12 15:53:51 UTC`) did not return Android or bring up USB NCM within `170 s` and enumerated USB `05c6:900e` (`t=89.88 s`); manual Power reset restored stock Android (`15:57:58 UTC`). Do not re-run until the post-`start_kernel` halt is isolated and >100 s host NCM capture is ready.

@@ -430,6 +430,23 @@ resume (same ELR and registers). The last four callbacks are candidates
 for isolation below `/soc@0`; entry does not imply a successful probe
 or identify the failing operation on Qualcomm hardware.
 
+### Defer GCC only
+
+`defergcc` changes only the first two instructions of
+[`gcc_sdm660_probe`](https://github.com/torvalds/linux/blob/v6.12/drivers/clk/qcom/gcc-sdm660.c)
+in `presubsys` at `+0x1a5dd8`: `mov w0,#-517; ret` (`-EPROBE_DEFER`).
+Image SHA-256 `b1a79b340cf9c03c70a2889f7cc701b5e7945bf14b17f9c4284900cffe01a41f`.
+All eight QEMU runs passed the 57-call and PSCI checks. Both adjusted
+board runs preserved the sequence above, including the other three SoC
+callbacks, and showed `w0=fffffdfb` at `+0x1e36d0` after GCC.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** stock ADB `Kon_Tiki2 / 1 / 13752`,
+fresh `unlocked: yes` and `product: sdm660`, RAM boot 20:51:18.352 →
+20:51:18.487, Sending / Booting OKAY (0.106 / 0.020 s), exit 0.
+Port absent at +0.50 s, `05c6:900e` at +89.88 s, no verified Android
+within 120 s. Deferring GCC alone did not restore the fast return. This
+does not exclude multiple faults or prove the same failure mechanism.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.

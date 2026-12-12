@@ -81,6 +81,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-arch11-v4` | First 11 of 12 `arch` entries, 56 total | `2ce7715d5aca82deb9ca08fe91cb40ea672f19707f2e27705ad1b15ea236e0ad` | `20:38:21 UTC`: Android verified in `26.69 s` without Power. |
 | `diag-ng0-nopop-v4` | All 57 entries, [skip default platform population](M2-evidence.md#default-platform-population) | `a4bb455e83af99304358bc4cd39784ccb34fc3f95d3426b47d635785f4a1cdac` | `20:40:33 UTC`: Android verified in `26.23 s` without Power. |
 | `diag-ng0-rootonly-v4` | All 57 entries, root children without bus recursion | `2de1c28117801165afc8f0c81f9f638c10ae3c923f178a61b56a0a3f4a9aa595` | `20:42:22 UTC`: Android verified in `26.69 s` without Power. |
+| `diag-ng0-defergcc-v4` | Full recursion, [defer GCC only](M2-evidence.md#defer-gcc-only) | `11e5d4cef18154a45f69a362b1542b07944cf99be47208df487bff7e55a2bfca` | `20:51:18 UTC`: `05c6:900e` at +89.88 s, no Android in 120 s. **Stop.** |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
