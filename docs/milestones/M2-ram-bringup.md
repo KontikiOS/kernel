@@ -7,7 +7,7 @@
 > **QEMU vs. Physical Hardware Boundary:**
 > - **Host QEMU 11.1.4 (`virt`) verified:** Full `Image.gz` (`Linux 6.12` `LLVM=1`), built-in `initramfs` (`tools/boot/ram-init.sh` → `konos-ram-probe-v1 pid=1 uid=0`), Debian 13 ARM64 dynamic `dash` (`konos-debian13-dash-ok`), `getrandom(2)`/`futex(2)` (`konos-syscall-smoke-ok`), and 100 s watchdog reboot. QEMU does **not** emulate Kon-Tiki 2 ABL, SDM636 PMIC/USB PHY, or E-Ink.
 > - **Physical Kon-Tiki 2 (`VERIFIED_DEVICE`):** Stock RAM boot, observed `/chosen` arguments and initrd range, and automatic Android returns through the [marker before `do_basic_setup()`](M2-evidence.md#virtual-reset-markers) (`25.74 s`). These observations are not a CPU trace.
-> - **Stop:** [The probe limited to initcall levels 0–5](M2-evidence.md#stop-before-device-initcalls) also produced `05c6:900e`. Do not repeat it.
+> - **Stop:** Limiting initcalls to [levels 0–5](M2-evidence.md#stop-before-device-initcalls) or [levels 0–3](M2-evidence.md#split-before-subsys) still produced `05c6:900e`. Do not repeat either probe.
 > - **Physical hardware blocker:** With `diag-ng0-init-v4`, USB `05c6:900e` appeared at `t=89.88 s`. No NCM (`1d6b:0104`) or Android return was observed within `170 s`. The cause and execution of `/init` remain **`UNKNOWN`**. See [diagnostic evidence](M2-evidence.md).
 
 ---
@@ -72,6 +72,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-presmp-v4` | Inline PSCI at `+0x3e0e28`, before `smp_init()` | `7f62e1747d10fed58258bebd55fa4d57ee2560a76e3a90dcf20dcb80220b9d71` | `20:10:12 UTC`: Android verified in `26.68 s` without Power. |
 | `diag-ng0-basic-v4` | Inline PSCI at `+0x3e0e3c`, before `do_basic_setup()` | `b9de0377eb63ae1ea2462b6ff09394cca69c0942c0ea195d929ea34be221d345` | `20:11:28 UTC`: Android verified in `25.74 s` without Power. |
 | `diag-ng0-predev-v4` | Levels 0–5 only, inline PSCI at `+0x3e0e40` | `dae196fff6701e3fc2716de3ab747d58a30d9d9bc022ad4908c4531873ae4f1f` | `20:13:11 UTC`: no Android in 75 s, `05c6:900e` observed by +93.25 s. **Stop.** |
+| `diag-ng0-presubsys-v4` | Levels 0–3 only, same marker at `+0x3e0e40` | `2ea83379852bd508d110345d8156ac06aa86c13651861802ea732a5044dbe533` | `20:25:37 UTC`: `05c6:900e` at +89.88 s, no Android in 120 s. **Stop.** |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -82,7 +83,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Recover and verify Android before any further RAM boot. The [levels 0–3 midpoint](M2-evidence.md#offline-split-before-subsys) is QEMU-only so far. Do not repeat `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
+  1. Recover and verify Android before any further RAM boot. Check the prelude to `do_initcalls()` before subdividing levels 0–3. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---

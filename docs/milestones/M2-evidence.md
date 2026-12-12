@@ -237,7 +237,8 @@ at 20:13:11.527. Port absent at +1.01 s. The 75 s observer timed out
 (exit 2, **not** the Fastboot status). The port was still absent at
 20:14:39.754 and showed `05c6:900e` at 20:14:44.772, bounding the
 transition to +88.23…93.25 s. The same node was still `05c6:900e` at
-20:16:49.671 (+218.14 s). No retry.
+20:16:49.671 (+218.14 s). No retry. After manual Power recovery, ADB
+confirmed `Kon_Tiki2 / 1 / 13752` at 20:24:40 UTC.
 
 **`INFERRED`:** The same USB symptom as the full boot is possible without
 the device/late levels. Investigate `do_basic_setup()` and levels 0–5 first.
@@ -245,9 +246,9 @@ The last prompt return was `basic` at its call site. A failed reset, a
 delayed or asynchronous fault and a stalled initcall remain distinguishable
 only with more evidence. Neither a specific driver nor a watchdog is proven.
 
-## Offline split before subsys
+## Split before subsys
 
-**QEMU only, not sent to hardware.** `diag-ng0-presubsys-v4` differs
+`diag-ng0-presubsys-v4` differs
 from `predev` by one byte in the uncompressed Image: `+0x3e0ef9` goes
 from `1a` to `12` (`cmp w20,#4` instead of `#6`). Same reset site,
 same packed board DTB. SHA-256:
@@ -281,10 +282,18 @@ marker (`+0x3e0e40`); earlier calls are outside the level loop. With
 chaining enabled the CPU log missed repeated calls. This checks dispatch,
 not the return status of each initcall.
 
-This midpoint splits the 110 entries of `predev` into 57 and 53. If a
-future physical probe returns promptly, investigate levels 4–5 next.
-Otherwise check entry to the loop before subdividing levels 0–3. Neither
-outcome excludes asynchronous work or a reset-path failure.
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** ADB confirmed `Kon_Tiki2 / 1 / 13752`
+at 20:25:23.522. A fresh Fastboot session returned `unlocked: yes` and
+`product: sdm660` together. One RAM boot at 20:25:37.606: Sending OKAY
+(0.108 s), Booting OKAY (0.020 s), exit 0 at 20:25:37.745. Port absent
+at +1.00 s, `05c6:900e` at +89.88 s, no Android return by 20:27:37.765
+(120 s observer exit 2). No retry.
+
+**`INFERRED`:** The symptom persists with the 53 subsys/fs entries
+excluded. The identical 89.88 s delay in the full and shortened boots
+does not identify the reset source. Check the `do_basic_setup()` prelude
+and reset path before subdividing the first 57 entries. Asynchronous work
+and a failed marker remain possible. No physical trace proves dispatch.
 
 ## What would prove `/init`
 

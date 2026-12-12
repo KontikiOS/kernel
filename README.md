@@ -14,7 +14,7 @@
   - ABL accepts unsigned legacy v0 `boot.img` packages over `fastboot boot` cleanly without touching flash.
   - Because stock ABL injects `skip_initramfs` into DT `/chosen/bootargs`, external `fastboot` ramdisks are bypassed by stock kernels; mainline embeds `initramfs` into `Image.gz` (`CONFIG_INITRAMFS_SOURCE`).
   - [Inline RAM markers](docs/milestones/M2-evidence.md#virtual-reset-markers) can now test progress after identity map removal. Automatic Android return is indirect evidence, not a physical CPU trace.
-  - **Current blocker:** The marker before `do_basic_setup()` returned Android. [Limiting initcalls to levels 0–5](docs/milestones/M2-evidence.md#stop-before-device-initcalls) still produced `05c6:900e` around 90 s, as did full boot. The faulting instruction, driver and reset cause are unknown.
+  - **Current blocker:** The marker before `do_basic_setup()` returned Android. [Limiting initcalls to levels 0–3](docs/milestones/M2-evidence.md#split-before-subsys) still produced `05c6:900e` at 89.88 s, as did full boot. The faulting instruction, driver and reset cause are unknown.
 
 ## QEMU Results vs. Physical Hardware Results
 
@@ -31,6 +31,7 @@
 | Kernel init task, before `smp_init()` | **Confirmed** (8 traces past `kthreadd_done`) | **Inferred** (`presmp`, Android in `26.68 s`) |
 | Before `do_basic_setup()` | **Confirmed** (8 single-vCPU traces and 4-vCPU `virt`) | **Inferred** (`basic`, Android in `25.74 s`) |
 | After initcall levels 0–5 only | **Confirmed** (8 traces, loop counter checked) | **Stop** (`predev`, `05c6:900e` by `93.25 s`) |
+| After initcall levels 0–3 only | **Confirmed** (8 traces, 57 targets checked) | **Stop** (`presubsys`, `05c6:900e` at `89.88 s`) |
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Blocker / `UNKNOWN`** (`diag-ng0-init-v4` hit `05c6:900e` at `89.88 s`; manual Power recovery) |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, USB NCM (`1d6b:0104`), Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet working on mainline** |
