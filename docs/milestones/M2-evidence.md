@@ -287,7 +287,8 @@ at 20:25:23.522. A fresh Fastboot session returned `unlocked: yes` and
 `product: sdm660` together. One RAM boot at 20:25:37.606: Sending OKAY
 (0.108 s), Booting OKAY (0.020 s), exit 0 at 20:25:37.745. Port absent
 at +1.00 s, `05c6:900e` at +89.88 s, no Android return by 20:27:37.765
-(120 s observer exit 2). No retry.
+(120 s observer exit 2). No retry. After manual recovery ADB confirmed
+`Kon_Tiki2 / 1 / 13752` at 20:29:44 UTC.
 
 **`INFERRED`:** The symptom persists with the 53 subsys/fs entries
 excluded. The identical 89.88 s delay in the full and shortened boots
@@ -314,6 +315,14 @@ No `do_initcalls()` entry or `do_one_initcall()` dispatch between
 |---|---|
 | Image | `a6ed082a02fe4b7692177b234a75a9ac7ef9c8c7a1dc2400056a16d1d616da2a` |
 | Boot v0 | `9d785b4947e8eb15e695ee509947a338d30e3a66e8496a2b1e35322475c3b287` |
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** ADB `Kon_Tiki2 / 1 / 13752`,
+fresh `unlocked: yes`, `product: sdm660` together. RAM boot started
+20:30:01.911, Sending OKAY (0.107 s), Booting OKAY (0.020 s), exit 0
+at 20:30:02.047. Absent at +1.01 s, `18d1:4ee2` at +25.61 s, absent
+again at +26.17 s, `18d1:4ee2` at +26.67 s. ADB verified the same triple
+at +26.74 s without Power. This supports testing the level loop rather
+than the two preceding calls; it does not identify a failing initcall.
 
 ## What would prove `/init`
 

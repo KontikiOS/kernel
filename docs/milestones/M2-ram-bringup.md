@@ -73,6 +73,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-basic-v4` | Inline PSCI at `+0x3e0e3c`, before `do_basic_setup()` | `b9de0377eb63ae1ea2462b6ff09394cca69c0942c0ea195d929ea34be221d345` | `20:11:28 UTC`: Android verified in `25.74 s` without Power. |
 | `diag-ng0-predev-v4` | Levels 0–5 only, inline PSCI at `+0x3e0e40` | `dae196fff6701e3fc2716de3ab747d58a30d9d9bc022ad4908c4531873ae4f1f` | `20:13:11 UTC`: no Android in 75 s, `05c6:900e` observed by +93.25 s. **Stop.** |
 | `diag-ng0-presubsys-v4` | Levels 0–3 only, same marker at `+0x3e0e40` | `2ea83379852bd508d110345d8156ac06aa86c13651861802ea732a5044dbe533` | `20:25:37 UTC`: `05c6:900e` at +89.88 s, no Android in 120 s. **Stop.** |
+| `diag-ng0-preloop-v4` | [Skip `do_initcalls()`](M2-evidence.md#prelude-control), same marker at `+0x3e0e40` | `9d785b4947e8eb15e695ee509947a338d30e3a66e8496a2b1e35322475c3b287` | `20:30:01 UTC`: Android verified in `26.74 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -83,7 +84,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-  1. Recover and verify Android before any further RAM boot. The [prelude control](M2-evidence.md#prelude-control) is QEMU-only so far. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
+  1. Narrow the first 57 entries of `do_initcalls()` while keeping the reset site fixed. Do not repeat `presubsys`, `predev` or `diag-ng0-init-v4`. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---
