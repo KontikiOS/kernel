@@ -12,7 +12,8 @@ if [[ $EUID != 0 || $# != 1 || ! $1 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]]; then
 fi
 
 port=/sys/bus/usb/devices/$1
-deadline=$((SECONDS+240))
+timeout_seconds=600
+deadline=$((SECONDS+timeout_seconds))
 addr=192.168.249.1/30
 added=0
 raised=0
@@ -75,5 +76,5 @@ while (( SECONDS < deadline )); do
     fi
     sleep 1
 done
-echo 'STOP: NCM not detected within 240 s' >&2
+echo "STOP: NCM not detected within $timeout_seconds s" >&2
 exit 1

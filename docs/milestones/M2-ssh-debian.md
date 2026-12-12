@@ -120,6 +120,43 @@ failure. The hardware-proven control was `4,108,288` bytes. Do not retry
 the failed transfer unchanged without a new transport hypothesis. Keep the
 same masked DTB and watchdog for the next QEMU-checked candidate.
 
+### Smaller SSH image and physical result
+
+`ssh-board-xz` changes the embedded archive encoding but not its unpacked
+bytes, DTB, or 100 s watchdog. Recompress the original SSH CPIO with XZ
+Utils 5.8.5:
+
+```bash
+gzip -dc initramfs.cpio.gz |
+  xz -T1 --check=crc32 --arm64 --lzma2=preset=9e,dict=8MiB,pb=2,lp=2,lc=2 -c \
+  > initramfs.cpio.xz
+```
+
+In a new build directory copy the SSH `.config`, set `RD_XZ=y` and
+`INITRAMFS_SOURCE="initramfs.cpio.xz"`, and run `olddefconfig Image`
+with the same build metadata and toolchain. Pack the resulting kernel
+with the original outer gzip and the unchanged board DTB. The packed
+image is `4,153,344` bytes, SHA-256
+`47cd24feb0c5520eeff1d1580fa0b4ba3d51c913fb14ce029749ac63276d8736`.
+The unpacked archive compared byte-for-byte; generic QEMU reached `/init`
+and reset via the watchdog, and the adjusted board model reached EL0
+without external aborts.
+
+**`VERIFIED_DEVICE`:** On 2026-12-12 at 22:43:34 UTC both Fastboot
+stages returned OKAY. USB NCM appeared at +2.52 s and HTTP confirmed
+Linux 6.12 PID 1. SSH with the pinned host key and owner key ran
+commands as UID 0 on AArch64, opened `/dev/pts/0`, and transferred
+65,536 bytes in each SFTP direction with a byte-identical result.
+SSH printed `konos-reboot-requested`; NCM disappeared at +8.54 s,
+well before the 100 s watchdog. ADB verified stock
+`Kon_Tiki2 / 1 / 13752` at +33.76 s without Power recovery.
+The host SSH script returned 1 at its final exit-status assertion;
+the raw SSH exit code was not logged. The reset evidence is the request
+marker, prompt USB disconnect and verified ADB return, not an SSH exit
+code alone. The transfer succeeded for this smaller image; the original
+disconnect's cause and any exact Fastboot size limit remain unknown.
+Wrong-key rejection and sustained sessions remain unverified on hardware.
+
 ### Hardware checklist
 
 Use the [hardware safety checklist](M2-handoff.md)
@@ -128,8 +165,9 @@ and a fresh observer for 170 s. The host needs privileges to keep
 verified reader port for the SSH session. Before entering Fastboot,
 start `sudo bash tools/boot/watch_ncm_ssh.sh READER_USB_PORT` and wait
 for `READY`. It checks for overlapping routes and holds the address
-until disconnect or timeout. The historical HTTP watcher exits and
-cleans up when it receives a response; it does not hold the link for SSH.
+until disconnect or the observer's 600 s deadline. The historical HTTP
+watcher exits and cleans up when it receives a response; it does not
+hold the link for SSH.
 
 ```bash
 awk '{print "192.168.249.2",$1,$2}' "$PRIVATE/host.pub" > "$PRIVATE/known_hosts"
