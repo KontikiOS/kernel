@@ -98,7 +98,8 @@ reset. This uses a loopback host port and a virtio NIC, not USB NCM.
 
 The exact board SSH image separately booted `/init` and rebooted after
 101.57 s in generic QEMU without a USB controller. Its masked DTB is
-byte-identical to the source control.
+byte-identical to the source control. The adjusted board model recorded
+690 EL0 SVCs with no external aborts in 5 s; it does not test the gadget.
 
 **Reader unverified:** Use the [hardware safety checklist](M2-handoff.md)
 and a fresh observer for 170 s. The host needs privileges to keep
@@ -120,3 +121,40 @@ Verify `uname -a`, PID 1, PTY and both SFTP directions using the same
 host-key pin. Run `reboot-android` and verify stock Android separately
 via ADB. Do not remove the watchdog or try a narrower GPIO mask before
 a stable physical session and a verified commanded return.
+
+## Debian 13 ARM64 RAM test
+
+`build_trixie_rootfs.sh` uses `mmdebstrap --variant=minbase` with a
+timestamped, signed Debian snapshot and an explicit set of additional
+packages. It needs a Debian host capable of executing ARM64 code
+(native or an isolated build namespace with QEMU user emulation).
+It emits a tar archive, not a disk or partition image.
+
+```bash
+bash tools/boot/build_trixie_rootfs.sh "$PRIVATE/trixie-arm64.tar"
+printf '' | cpio -o -H newc --quiet | gzip -n > "$PRIVATE/empty.cpio.gz"
+MAKEFLAGS=-j8 bash tools/boot/build_ram_kernel.sh \
+  "$PATCHED_LINUX" "$STOCK_BOOT" "$PRIVATE/empty.cpio.gz" \
+  "$PRIVATE/trixie-virt" tools/boot/trixie-ram.config
+bash tools/boot/test_trixie_qemu.sh "$PRIVATE/trixie-virt/Image" \
+  "$PRIVATE/trixie-arm64.tar" "$PRIVATE/trixie-qemu-test"
+```
+
+The local ARM64 tar (193 MiB, SHA-256
+`166136efeab47af15d46ad87ce8a98b557f1f34a33015a2d2264a4459a9380b1`)
+was built with `mmdebstrap` 1.5.7 from the pinned Trixie snapshot.
+Its package database records glibc `2.41-12+deb13u5`, systemd and udev
+`257.13-1~deb13u1`, and iproute2 `6.15.0-1`.
+
+The first QEMU run reached systemd as PID 1; journald and udev failed
+because `/proc/sys/kernel/hostname` and `domainname` were unavailable,
+and file locking returned `ENOSYS`. The revised kernel profile enables
+`CONFIG_PROC_SYSCTL` (which selects the internal `CONFIG_SYSCTL`),
+file locking and the UTS namespace. The QEMU serial getty is masked
+for this test so it cannot block on an unrelated device unit.
+
+The test uses an external initramfs **only in QEMU**. The stock ABL
+passes `skip_initramfs`; this result does not authorize loading an
+external Debian rootfs on the reader. A reader-specific handoff and
+its load bounds still need verification. No 30-minute stability or
+CPU-frequency measurements on hardware have been made.
