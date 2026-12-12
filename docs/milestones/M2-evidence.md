@@ -179,6 +179,10 @@ the **emulator-only** board copy also uses `virt` GICD/GICR ranges
 `6a66e17b9e1f4a4ceec94cf32aa64e258ffe2e9df22d4c4d9a07b7188dd8e48c`.
 The original BOOX timer and GIC mappings are not tested by QEMU.
 
+`rest` leaves `DAIFClr` intact. All eight traces showed at least one IRQ
+after it, followed by the call at `+0x3e0510` and the marker at `+0x344368`
+(`rest_init` entry). The marker preempts creation of the init task.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -191,6 +195,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 | `arch` | `da776f2c93af8a9bd532e74fad711e002e3b72f6de3edba6d2619b2d4ac99791` | 20:04:19.101 → 20:04:19.233 | 0.103 / 0.020 | 1.00 → 26.61 → 26.67 |
 | `preirq` | `a578e311be8692ff47d801431372cef58916390147aa4c8a6f3297759f790f37` | 20:05:48.091 → 20:05:48.230 | 0.109 / 0.020 | 1.01 → 26.12 → 26.69 |
 | `unmask` | `fd7b4bb64543e83640b1c9c3fd73ded1cda9b274dc92f32f4e4a4dc39d7d4657` | 20:07:23.566 → 20:07:23.700 | 0.104 / 0.020 | 0.51 → 26.62 → 26.68 |
+| `rest` | `79bab7f976873134ef6d4746d0bdf9ce879592e25eca82450ae9f3117eebb22a` | 20:08:41.532 → 20:08:41.666 | 0.104 / 0.020 | 0.50 → 26.11 → 26.21 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.

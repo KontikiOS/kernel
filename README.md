@@ -27,6 +27,7 @@
 | Return from `setup_arch()` | **Confirmed** (8 traces including board DTB with `virt` RAM) | **Inferred** (`arch`, Android in `26.67 s`) |
 | After scheduler setup, before `init_IRQ()` | **Confirmed** (8 traces) | **Inferred** (`preirq`, Android in `26.69 s`) |
 | Before local IRQ enable | **Confirmed** (8 traces with `virt` GICv3 and timer) | **Inferred** (`unmask`, Android in `26.68 s`) |
+| `rest_init()` entry | **Confirmed** (8 traces after local IRQ enable) | **Inferred** (`rest`, Android in `26.21 s`) |
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Blocker / `UNKNOWN`** (`diag-ng0-init-v4` hit `05c6:900e` at `89.88 s`; manual Power recovery) |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, USB NCM (`1d6b:0104`), Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet working on mainline** |
