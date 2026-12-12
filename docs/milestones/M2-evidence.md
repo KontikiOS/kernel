@@ -446,6 +446,27 @@ fresh `unlocked: yes` and `product: sdm660`, RAM boot 20:51:18.352 →
 Port absent at +0.50 s, `05c6:900e` at +89.88 s, no verified Android
 within 120 s. Deferring GCC alone did not restore the fast return. This
 does not exclude multiple faults or prove the same failure mechanism.
+After manual Power recovery, stock ADB was verified at 20:54:51 UTC.
+
+### Defer pinctrl only
+
+`deferpin` starts again from `presubsys`, **not** `defergcc`. Only
+`+0x184e9c` and `+0x184ea0` change to `mov w0,#-517; ret` at the
+`sdm660-pinctrl` probe entry. All eight QEMU traces passed the 57-call
+and PSCI checks. Both adjusted board runs saw 76 distinct nodes and
+the same six callbacks in order. At `+0x1e36d0` only pinctrl returned
+`-EPROBE_DEFER`; GCC and the other four returned zero.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
+`product: sdm660`, Sending and Booting OKAY, exit 0, stock ADB
+`Kon_Tiki2 / 1 / 13752` before and after. No Power.
+
+| Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `deferpin` | `4dda9e73e666c4147d03bd93a95da1cdf94af36efe48f7ad0debce8fd77a497f` | 20:55:09.062 → 20:55:09.198 | 0.106 / 0.020 | 1.01 → 26.62 → 26.69 |
+
+**`INFERRED`:** the pinctrl probe or work enabled by its success is
+implicated. This does not yet isolate a GPIO, register or IRQ.
 
 ## What would prove `/init`
 
