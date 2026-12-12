@@ -351,6 +351,7 @@ checks (exact targets in order, levels 0–3, PSCI exit 0).
 | Prefix | End offset | Dispatches | Last target |
 |---|---|---:|---|
 | `arch6` | `4277cc` | 51 | `+0x3fa294` |
+| `arch9` | `4277d8` | 54 | `+0x1cec9c` |
 
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
 `product: sdm660` together per boot, Sending and Booting OKAY, exit 0.
@@ -362,6 +363,10 @@ and ADB `Kon_Tiki2 / 1 / 13752` matching the pre-boot check, without Power.
 | `prepostcore` | `9002383b96d47e50e41d915fd382b166f9ee11a225c5928cb55de751756f7a86` | 20:31:41.816 → 20:31:41.955 | 0.110 / 0.020 | 0.50 → 26.62 → 26.67 |
 | `prearch` | `b4a68b68efd7521a95f5fdec84297dce30941f8e25cafb310ffa60742422dc0a` | 20:33:43.560 → 20:33:43.693 | 0.104 / 0.020 | 0.51 → 26.62 → 26.69 |
 | `arch6` | `9e5647f55a5df96461283ba83d02d8c20b5c18c99016213156494884cbdfb4d0` | 20:35:34.889 → 20:35:35.023 | 0.105 / 0.020 | 1.01 → 25.62 → 25.75 |
+| `arch9` | `1ee9ec7bfde6a81dbac4c7a83986ff98f7ca15023b0c6f4701d7161b6676e165` | 20:36:58.667 → 20:36:58.803 | 0.107 / 0.020 | 0.51 → 25.62 → 26.75 |
+
+For `arch9` the port disappeared again at +26.18 s and `18d1:4ee2`
+reappeared at +26.68 s before verification.
 
 ## What would prove `/init`
 
