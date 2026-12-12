@@ -352,6 +352,7 @@ checks (exact targets in order, levels 0–3, PSCI exit 0).
 |---|---|---:|---|
 | `arch6` | `4277cc` | 51 | `+0x3fa294` |
 | `arch9` | `4277d8` | 54 | `+0x1cec9c` |
+| `arch11` | `4277e0` | 56 | `+0x400820` |
 
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
 `product: sdm660` together per boot, Sending and Booting OKAY, exit 0.
@@ -364,9 +365,19 @@ and ADB `Kon_Tiki2 / 1 / 13752` matching the pre-boot check, without Power.
 | `prearch` | `b4a68b68efd7521a95f5fdec84297dce30941f8e25cafb310ffa60742422dc0a` | 20:33:43.560 → 20:33:43.693 | 0.104 / 0.020 | 0.51 → 26.62 → 26.69 |
 | `arch6` | `9e5647f55a5df96461283ba83d02d8c20b5c18c99016213156494884cbdfb4d0` | 20:35:34.889 → 20:35:35.023 | 0.105 / 0.020 | 1.01 → 25.62 → 25.75 |
 | `arch9` | `1ee9ec7bfde6a81dbac4c7a83986ff98f7ca15023b0c6f4701d7161b6676e165` | 20:36:58.667 → 20:36:58.803 | 0.107 / 0.020 | 0.51 → 25.62 → 26.75 |
+| `arch11` | `6d3b70f559fb560be7dcc04336e74c95a88b9f13701181948976cd8c999c9a1c` | 20:38:21.130 → 20:38:21.267 | 0.108 / 0.020 | 0.50 → 26.62 → 26.69 |
 
 For `arch9` the port disappeared again at +26.18 s and `18d1:4ee2`
 reappeared at +26.68 s before verification.
+
+**`INFERRED`:** `arch11` vs `presubsys` differs by one byte (`e0` vs
+`e4` at `+0x645b18`). The additional entry at `+0x4277e0` resolves
+to `+0x3fe2b4`, matching
+[`of_platform_default_populate_init`](https://github.com/torvalds/linux/blob/v6.12/drivers/of/platform.c)
+(`arch_initcall_sync`). It references `/firmware` at `+0x3ca120`,
+`simple-framebuffer` at `+0x3ab23d`, then the default match table
+(`simple-bus` at `+0x38ffa8`) for the call at `+0x3fe374`. The timing
+implicates this initcall or work it triggers, not a particular device.
 
 ## What would prove `/init`
 
