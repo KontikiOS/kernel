@@ -130,6 +130,44 @@ at +26.24 s without Power.
 The physical reset source is `UNKNOWN`. This does not establish a return
 from `setup_arch`, execution of `/init`, or the cause of the earlier `900e`.
 
+## Virtual reset markers
+
+These controls start from the **unmarked** `ng0` Image (`e6d67dcb…`),
+not from `params`. Each replaces only ten consecutive words beginning at
+the specified offset. No return to the identity map, saved register,
+SCTLR write, kernel restart handler or MMIO fallback is needed:
+
+```asm
+msr daifset, #0xf
+mov w0, #9
+movk w0, #0x8400, lsl #16
+mov x1, xzr
+mov x2, xzr
+mov x3, xzr
+dsb sy
+smc #0
+1: wfi
+b 1b
+```
+
+**QEMU only:** `noid` at `+0x3e3194` follows the TTBR0 write, `tlbi
+vmalle1` and barriers. All eight `params` test configurations reached
+the high-address SMC at `+0x3e31b0` from EL1 and exited via PSCI (0).
+The board DTB still has an empty `/memory/reg` for the bootloader to fill.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
+fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
+returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
+port absent → `18d1:4ee2` → ADB verified `Kon_Tiki2 / 1 / 13752` (same
+as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
+
+| `diag-ng0-…-v4` | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
+|---|---|---|---|---|
+| `noid` | `f0ffe4877af542697474912319d441623bd38556f8b4ff16f2b2de5b25adeac2` | 20:02:10.462 → 20:02:10.599 | 0.107 / 0.020 | 1.01 → 26.12 → 26.25 |
+
+**`INFERRED`:** The return time fits the inline reset. Neither the reset
+source nor the exact PC is observable over USB. No marker proves `/init`.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.

@@ -6,7 +6,7 @@
 > - `diag-sctlr-roundtrip-v4` (`2d6a4c74...`), `diag-sctlr-noi-v4`, `diag-sctlr-noc-v4`, and `diag-post-mmu-v4` all stalled within 75 s on physical hardware and must **not** be repeated.
 > - Positive marker controls (`diag-sctlr-nom-v4` `26.18 s`, `diag-idmap-ng0-v4` `26.68 s`, `diag-ng0-pre-ret-v4` `25.29 s`, `diag-ng0-post-ret-v4` `26.22 s`, `diag-ng0-post-map-v4` `25.21 s`, `diag-ng0-high-v4` `26.28 s`, `diag-ng0-start-v4` `26.26 s`) already succeeded and need no repetition.
 
-Latest completed control: [**`diag-ng0-params-v4`**](M2-evidence.md#early-parameters-in-setup_arch) (Android in `26.24 s`). Do not repeat it. The next marker must not rely on the identity map after `cpu_uninstall_idmap()`. Validate the new reset path in QEMU first.
+See [completed inline controls](M2-evidence.md#virtual-reset-markers) and the [probe ledger](M2-ram-bringup.md) before selecting a new checkpoint. Do not repeat completed probes. After `cpu_uninstall_idmap()`, use a virtual marker, never the `params` physical `br x27`. Validate each image in QEMU first.
 
 ## Host Prerequisites & Pre-Boot Protocol
 

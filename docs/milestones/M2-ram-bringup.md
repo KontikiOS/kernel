@@ -63,6 +63,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | **`diag-ng0-start-v4`** | Full `__primary_switched` + `finalise_el2`, marker replacing first instruction of `start_kernel` (`+0x3e02b4`) | `72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d` | **Returned Android (`26.26 s`, `15:48:24 UTC`)** |
 | **`diag-ng0-init-v4`** | Full `Image.v4` with only the 2 early BSS reads (`+0x3e5344`, `+0x3e4eb0`) zeroed; no marker | `b52c332964d20669f7abd8850253f741388b530876b59c85fcafabb372cd0974` | `15:53:51 UTC`: `t=89.88 s` enumerated USB `05c6:900e` (no NCM/Android in `170 s`); Power restored Android (`15:57:58 UTC`). |
 | **`diag-ng0-params-v4`** | Moved `br x27` from `start_kernel` entry to `+0x3e30ec` inside `setup_arch` | `51ceff15ea7f99451449b61d4dee05f9f6fee131bdf961e9e51359d3d5833d2d` | `19:55:43 UTC`: both `OKAY`, exit 0; stock Android verified in `26.24 s` without Power. |
+| `diag-ng0-noid-v4` | [Inline PSCI](M2-evidence.md#virtual-reset-markers) at `+0x3e3194` after `cpu_uninstall_idmap()` | `146202e9018cb9508163e20809fe1fc9c5606ae51778bff85c0a0e769c7d799f` | `20:02:10 UTC`: Android verified in `26.25 s` without Power. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
@@ -73,7 +74,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
-   1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild. Validate a reset marker independent of the identity map before testing beyond `cpu_uninstall_idmap()`. The observed `05c6:900e` does not identify a faulting instruction or reset cause. Do not repeat `diag-ng0-init-v4`.
+   1. Apply [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552) in a source rebuild. Use the inline marker for later checkpoints. The observed `05c6:900e` does not identify a faulting instruction or reset cause. Do not repeat `diag-ng0-init-v4`.
   2. Configure host NCM networking (static `.1/30` on `1d6b:0104`, polling >100 s) only after `/init` or NCM gadget readiness is instrumented safely.
 
 ---

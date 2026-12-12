@@ -13,7 +13,7 @@
 - **Current milestone (M2 — Headless RAM Bring-Up):**
   - ABL accepts unsigned legacy v0 `boot.img` packages over `fastboot boot` cleanly without touching flash.
   - Because stock ABL injects `skip_initramfs` into DT `/chosen/bootargs`, external `fastboot` ramdisks are bypassed by stock kernels; mainline embeds `initramfs` into `Image.gz` (`CONFIG_INITRAMFS_SOURCE`).
-  - The latest [RAM marker](docs/milestones/M2-evidence.md#early-parameters-in-setup_arch) returned stock Android in **26.24 s**. This is consistent with reaching `setup_arch` after the early device tree scan and `parse_early_param`, before the identity map is removed.
+  - [Inline RAM markers](docs/milestones/M2-evidence.md#virtual-reset-markers) can now test progress after identity map removal. Automatic Android return is indirect evidence, not a physical CPU trace.
   - **Current blocker:** Launching full uninstrumented kernel execution past `start_kernel` (`diag-ng0-init-v4`) transitioned the USB port to diagnostic mode `05c6:900e` at `t=89.88 s` and did not bring up USB NCM (`1d6b:0104`) or auto-reboot within `170 s` (manual Power recovery restored stock Android cleanly). Exact post-`start_kernel` halt location and hardware DWC3 USB PHY bring-up remain `UNKNOWN`.
 
 ## QEMU Results vs. Physical Hardware Results
@@ -23,6 +23,7 @@
 | Stock `boot.img` & `mainline-v4` `fastboot boot` acceptance | — | **Confirmed** (`Sending OKAY` / `Booting OKAY`, RAM-only) |
 | Entry at `primary_entry`, `__enable_mmu`, `__pi_early_map_kernel`, `__primary_switched`, **`start_kernel` entry** | **Confirmed** (`PSCI SYSTEM_RESET`, exit 0) | **Confirmed** (`diag-ng0-start-v4` returned Android in `26.26 s` via reset marker) |
 | `setup_arch` after `parse_early_param` | **Confirmed** (8 traces; missing FDT blocked the marker) | **Inferred** (`diag-ng0-params-v4` returned Android in `26.24 s`; no CPU trace) |
+| After `cpu_uninstall_idmap()` | **Confirmed** (8 traces, high-address SMC) | **Inferred** (`noid`, Android in `26.25 s`) |
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Blocker / `UNKNOWN`** (`diag-ng0-init-v4` hit `05c6:900e` at `89.88 s`; manual Power recovery) |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, USB NCM (`1d6b:0104`), Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet working on mainline** |
