@@ -179,6 +179,22 @@ leading hypothesis; address presence was not recorded at that instant.
 Do not treat this as a proven Linux or USB stall. Keep the watchdog and
 repeat the stability test only after isolating host interface management.
 
+### Sustained SSH after isolating host NetworkManager
+
+**`VERIFIED_DEVICE`:** At 23:05:05 UTC on 2026-12-12, the byte-identical
+`ssh-board-xz-300` image booted again with the NCM interface temporarily
+unmanaged on the host. NetworkManager reported the explicit transition
+to unmanaged and canceled DHCP. Commands, wrong-key rejection, PTY
+and byte-identical SFTP passed. One SSH connection delivered all seven
+uptime samples over 180.02 s. After `konos-reboot-requested`, USB NCM
+disappeared at +188.34 s and stock ADB was verified at +212.60 s,
+before the 300 s watchdog. The reboot SSH client timed out (124) after
+the link went away; the USB transition and stock ADB confirmed return.
+The unchanged image and successful controlled repeat support a host
+network-management explanation for the earlier SSH timeout; neither
+run measured exactly when the static address was removed in the failure.
+No on-device Debian, CPU-frequency or 30-minute test has passed yet.
+
 ### Hardware checklist
 
 Use the [hardware safety checklist](M2-handoff.md)
@@ -186,10 +202,13 @@ and a fresh observer for 170 s. The host needs privileges to keep
 `192.168.249.1/30` on the single `cdc_ncm` interface belonging to the
 verified reader port for the SSH session. Before entering Fastboot,
 start `sudo bash tools/boot/watch_ncm_ssh.sh READER_USB_PORT` and wait
-for `READY`. It checks for overlapping routes and holds the address
-until disconnect or the observer's 600 s deadline. The historical HTTP
-watcher exits and cleans up when it receives a response; it does not
-hold the link for SSH.
+for `READY`. It checks for overlapping routes, temporarily excludes
+only that interface from NetworkManager when running, and holds the
+address until disconnect or the observer's 600 s deadline. It clears
+its runtime NetworkManager override if the same interface is still
+present at exit and reports if the address disappears early. The
+historical HTTP watcher exits and cleans up when it receives a response;
+it does not hold the link for SSH.
 
 ```bash
 awk '{print "192.168.249.2",$1,$2}' "$PRIVATE/host.pub" > "$PRIVATE/known_hosts"
