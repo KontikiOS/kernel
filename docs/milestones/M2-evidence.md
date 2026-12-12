@@ -155,6 +155,14 @@ vmalle1` and barriers. All eight `params` test configurations reached
 the high-address SMC at `+0x3e31b0` from EL1 and exited via PSCI (0).
 The board DTB still has an empty `/memory/reg` for the bootloader to fill.
 
+For `arch` and later, only the **QEMU** board copy fills `/memory/reg`
+at DTB offset `0xa73c` with `<0 0x40000000 0 0x10000000>` (256 MiB of
+`virt` RAM; DTB SHA-256 `1707b6ef5e91ca076ab48490187b774884864aa845a5ef00948250969c024daf`).
+The physical boot images retain the original board DTB (`30dbd98f…`).
+All eight `arch` traces showed the `ret` at `+0x3e3200`, `x30` pointing
+to `+0x3e0308` immediately after `bl setup_arch`, then the marker SMC
+at `+0x3e0324`. This does not emulate Qualcomm hardware or ABL fixups.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** Each row is one RAM transfer with
 fresh `unlocked: yes` and `product: sdm660` in one process. Both operations
 returned OKAY, exit 0. Delta times in seconds from Fastboot completion:
@@ -164,6 +172,7 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 | `diag-ng0-…-v4` | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
 |---|---|---|---|---|
 | `noid` | `f0ffe4877af542697474912319d441623bd38556f8b4ff16f2b2de5b25adeac2` | 20:02:10.462 → 20:02:10.599 | 0.107 / 0.020 | 1.01 → 26.12 → 26.25 |
+| `arch` | `da776f2c93af8a9bd532e74fad711e002e3b72f6de3edba6d2619b2d4ac99791` | 20:04:19.101 → 20:04:19.233 | 0.103 / 0.020 | 1.00 → 26.61 → 26.67 |
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.
