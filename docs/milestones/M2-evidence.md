@@ -132,7 +132,7 @@ from `setup_arch`, execution of `/init`, or the cause of the earlier `900e`.
 
 ## Virtual reset markers
 
-These controls start from the **unmarked** `ng0` Image (`e6d67dcb…`),
+The controls in this table start from the **unmarked** `ng0` Image (`e6d67dcb…`),
 not from `params`. Each replaces only ten consecutive words beginning at
 the specified offset. No return to the identity map, saved register,
 SCTLR write, kernel restart handler or MMIO fallback is needed:
@@ -214,6 +214,35 @@ as before boot, no Power). See [boot hashes](M2-ram-bringup.md).
 
 **`INFERRED`:** The return time fits the inline reset. Neither the reset
 source nor the exact PC is observable over USB. No marker proves `/init`.
+
+## Stop before device initcalls
+
+`diag-ng0-predev-v4` starts from unmarked `ng0`. Besides the ten-word
+marker at `+0x3e0e40` (return from `do_basic_setup()`, before
+`wait_for_initramfs()`), it changes `cmp w20,#8` to `cmp w20,#6` at
+`+0x3e0ef8` (`7100229f` → `71001a9f`). This bounds `do_initcalls()` to
+levels 0–5, excluding device and late. It does **not** disable earlier
+driver registration, asynchronous work or initramfs unpacking.
+Uncompressed SHA-256: `a2004d0c4674eda5d7788098e414d4d7a9c721b4cb66132cc541e101ef8fa9ba`.
+
+**QEMU only:** All eight GICv3 configurations showed `x20 = 0,1,2,3,4,5`
+at `+0x3e0ef4` after the level call, then the marker SMC at `+0x3e0e5c`
+and PSCI exit 0. No BOOX GIC or timer addresses were substituted in
+the physical boot image.
+
+**`VERIFIED_DEVICE`, 2026-12-12 UTC:** ADB `Kon_Tiki2 / 1 / 13752`,
+one fresh `unlocked: yes`, `product: sdm660` check. RAM boot started
+20:13:11.388, Sending OKAY (0.109 s), Booting OKAY (0.020 s), exit 0
+at 20:13:11.527. Port absent at +1.01 s. The 75 s observer timed out
+(exit 2, **not** the Fastboot status). The port was still absent at
+20:14:39.754 and showed `05c6:900e` at 20:14:44.772, bounding the
+transition to +88.23…93.25 s. No retry.
+
+**`INFERRED`:** The same USB symptom as the full boot is possible without
+the device/late levels. Investigate `do_basic_setup()` and levels 0–5 first.
+The last prompt return was `basic` at its call site. A failed reset, a
+delayed or asynchronous fault and a stalled initcall remain distinguishable
+only with more evidence. Neither a specific driver nor a watchdog is proven.
 
 ## What would prove `/init`
 

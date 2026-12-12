@@ -2,6 +2,7 @@
 
 > [!CAUTION]
 > **Historical safety stops — do NOT re-run previously tested diagnostic images blindly:**
+> - **`diag-ng0-predev-v4`** (`2026-12-12 20:13:11 UTC`): [no Android in 75 s, then `05c6:900e`](M2-evidence.md#stop-before-device-initcalls). Do not repeat. Recover and verify stock Android first. For future initcall probes observe at least 120 s when Android does not return: the old 75 s window misses this transition.
 > - `diag-ng0-init-v4` (`2026-12-12 15:53:51 UTC`) did not return Android or bring up USB NCM within `170 s` and enumerated USB `05c6:900e` (`t=89.88 s`); manual Power reset restored stock Android (`15:57:58 UTC`). Do not re-run until the post-`start_kernel` halt is isolated and >100 s host NCM capture is ready.
 > - `diag-sctlr-roundtrip-v4` (`2d6a4c74...`), `diag-sctlr-noi-v4`, `diag-sctlr-noc-v4`, and `diag-post-mmu-v4` all stalled within 75 s on physical hardware and must **not** be repeated.
 > - Positive marker controls (`diag-sctlr-nom-v4` `26.18 s`, `diag-idmap-ng0-v4` `26.68 s`, `diag-ng0-pre-ret-v4` `25.29 s`, `diag-ng0-post-ret-v4` `26.22 s`, `diag-ng0-post-map-v4` `25.21 s`, `diag-ng0-high-v4` `26.28 s`, `diag-ng0-start-v4` `26.26 s`) already succeeded and need no repetition.
