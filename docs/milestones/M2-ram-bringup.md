@@ -96,6 +96,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 
 ## 4. Next Steps: Debian 13 ARM64 & Kernel Debug
 
+- See the [rebuild and SSH/Debian follow-up](M2-ssh-debian.md) for the preserved physical control and source build results.
 - **Verified offline host rootfs chain:** Extracted Debian 13 `dash` `0.5.12-12` (`ce4c8688...`) and `libc6` `2.41-12+deb13u5` (`0966fc3d...`) with `lib -> usr/lib`, verified via `qemu-aarch64-static` + `qemu-system-aarch64` alongside [`tools/boot/syscall_smoke.c`](../../tools/boot/syscall_smoke.c) (`getrandom`/`futex`).
 - **Next bring-up actions:**
   1. Reproduce the successful RAM boot from source with [`363cd2b81cfd`](https://github.com/torvalds/linux/commit/363cd2b81cfdf706bbfc9ec78db000c9b1ecc552). Keep the all-line mask diagnostic until individual GPIOs are verified.

@@ -136,6 +136,11 @@
 	dr_mode = "peripheral";
 };
 
+&tlmm {
+	/* shortcut: Skip GPIO direction reads until the failing line is isolated. */
+	gpio-reserved-ranges = <0 114>;
+};
+
 &usb3_qmpphy { status = "disabled"; };
 &usb2 { status = "disabled"; };
 &sdhc_1 { status = "disabled"; };
