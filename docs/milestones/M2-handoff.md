@@ -1,174 +1,55 @@
-# KonOS — запуск RAM-пробы на другом ноутбуке
+# M2 — Hardware RAM-Boot Procedure, Safety Checks & Recovery
 
-**СТОП: не повторять полный образ.** Последняя RAM-проба
-`diag-ng0-init-v4` 2026-12-12 15:53:51 UTC не вернула Android за 170 с;
-на порту наблюдался `05c6:900e`. **VERIFIED_DEVICE:** после ручного Power
-в 15:57:58 UTC штатный Android `13752` подтверждён. Причина и исполнение
-`/init` неизвестны; до разбора и нового протокола наблюдения полный образ
-не запускать.
+> [!CAUTION]
+> **Historical safety stops — do NOT re-run previously tested diagnostic images blindly:**
+> - `diag-ng0-init-v4` (`2026-12-12 15:53:51 UTC`) did not return Android or bring up USB NCM within `170 s` and enumerated USB `05c6:900e` (`t=89.88 s`); manual Power reset restored stock Android (`15:57:58 UTC`). Do not re-run until the post-`start_kernel` halt is isolated and >100 s host NCM capture is ready.
+> - `diag-sctlr-roundtrip-v4` (`2d6a4c74...`), `diag-sctlr-noi-v4`, `diag-sctlr-noc-v4`, and `diag-post-mmu-v4` all stalled within 75 s on physical hardware and must **not** be repeated.
+> - Positive marker controls (`diag-sctlr-nom-v4` `26.18 s`, `diag-idmap-ng0-v4` `26.68 s`, `diag-ng0-pre-ret-v4` `25.29 s`, `diag-ng0-post-ret-v4` `26.22 s`, `diag-ng0-post-map-v4` `25.21 s`, `diag-ng0-high-v4` `26.28 s`, `diag-ng0-start-v4` `26.26 s`) already succeeded and need no repetition.
 
-**Не повторять `post-mmu`, `sctlr-roundtrip`, `sctlr-noi` и `sctlr-noc` v4.** Ни один
-не вернул Android за 75 с. Архив `artifacts/handoff-sctlr-roundtrip.tar.gz`
-нужен только как офлайн-источник. SHA-256 старого образа в нём —
-`2d6a4c744e50357f959458e087fffcb1643dad59a4c76f8cf6cd1c6672fa1e21`.
+Reference verified baseline control: **`diag-ng0-start-v4`** (`72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d  konos-mainline-probe.img`), documented in [M2 RAM Bring-Up](M2-ram-bringup.md#start_kernel-entry-diag-ng0-start-v4). It tests `start_kernel` entry and EL1 return rather than booting Debian userspace.
 
-`diag-sctlr-nom-v4` с `M=0` вернул Android за 26.18 с, `diag-idmap-ng0-v4`
-с проверкой `M: 0 → 1 → 0` — за 26.68 с, `diag-ng0-pre-ret-v4` после
-штатных `ic iallu` и барьеров — за 25.29 с, `diag-ng0-post-ret-v4` с
-маркером после штатного `ret` — за 26.22 с, `diag-ng0-post-map-v4`
-после `__pi_early_map_kernel` — за 25.21 с, `diag-ng0-high-v4` на входе
-в `__primary_switched` — за 26.28 с, `diag-ng0-start-v4` на входе в
-`start_kernel` — за 26.26 с. Не повторять эти образы.
+## Host Prerequisites & Pre-Boot Protocol
 
-**СТОП: приведённый ниже пример уже выполнен, не запускать повторно.**
-Полный образ для `/init` пока подготавливается; перед его пробой нужны
-отдельный протокол наблюдения дольше 100 с и проверка доступа к NCM/HTTP.
+1. Require `adb`, `fastboot` (`37.0.1-android-tools`), `timeout`, and a reliable data USB cable with only **one** Android/Fastboot device connected and the owner ready to perform manual Power recovery if needed.
+2. Verify boot image SHA-256 and baseline stock Android state over ADB (`Kon_Tiki2`, `sys.boot_completed=1`, build `13752`):
+   ```bash
+   printf '%s  %s\n' <EXPECTED_SHA256> konos-mainline-probe.img | sha256sum -c &&
+   timeout -k 1s 5s adb -d get-state &&
+   timeout -k 1s 5s adb -d shell 'getprop ro.product.device; getprop sys.boot_completed; getprop ro.build.version.incremental'
+   ```
+3. Pin `target` to the physical USB port of the single Kon-Tiki 2 (for example `target=usb:3-3` on the current host).
+4. **USB LPM Host Quirk (`18d1:d00d:k`):** On this Linux host, consecutive `fastboot getvar` operations required temporary USB quirk `18d1:d00d:k` (`quirks=0x400`) configured **before** Fastboot enumerates (disabling LPM after connection failed). Restore default host USB quirks after testing.
+5. **Single-Process Fastboot Verification:** Enter Fastboot (`timeout -k 1s 5s adb -d reboot bootloader`) and query both `unlocked` and `product` in **one** `fastboot` invocation (two separate `getvar` invocations in sequence fail on the second command on this ABL; note `fastboot 37.0.1` can exit `0` even on remote command failure, so validate stdout strictly):
 
-Выполненный контроль — `diag-ng0-start-v4`.
-Путь на текущем хосте: `artifacts/analysis/m2/diag-ng0-start-v4/boot/`.
-На другом хосте [воспроизведи сборку по M2](M2-ram-bringup.md#вход-в-start_kernel-diag-ng0-start-v4).
-Имя файла то же, **хэш другой**. Результат BOOX описан в M2.
-Это проверка входа в `start_kernel`, не установщик Debian.
+   ```bash
+   check_fastboot() (
+     shopt -u nocasematch
+     local reply rc=0
+     local expected=$'^unlocked: yes\nproduct: sdm660\nFinished[.] Total time: [0-9]+[.][0-9]+s$'
+     reply=$(timeout -k 1s 5s fastboot -s "${target:?Missing Kon-Tiki 2 USB port}" \
+       getvar unlocked getvar product 2>&1) || rc=$?
+     printf '%s\ngetvar exit: %d\n' "$reply" "$rc"
+     if (( rc == 0 )) && [[ $reply =~ $expected ]]; then
+       echo 'Pre-boot checks passed'
+     else
+       echo 'STOP: do not load boot image' >&2
+       return "$((rc == 0 ? 1 : rc))"
+     fi
+   )
+   check_fastboot
+   ```
 
-```text
-72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d  konos-mainline-probe.img
-```
+## Executing One RAM-Only Probe
 
-## Один запуск с Linux-ноутбука
-
-Нужны `adb`, `fastboot`, `timeout`, USB-кабель с передачей данных. Отключи
-от ноутбука другие Android/Fastboot-устройства. Подключи BOOX в штатном
-Android и подтверди запрос USB-отладки на экране, если он появится.
-До перезагрузки убедись, что владелец наблюдает за читалкой и готов к
-ручному возврату. Из папки `boot` нового контроля выполни в Bash:
-
-```bash
-printf '%s  %s\n' 72edfb3ec4c6c17b7a1fa7ce888ca48a9bcbc9438c43734d79791fb3b92b278d \
-  konos-mainline-probe.img | sha256sum -c &&
-timeout -k 1s 5s adb -d get-state &&
-timeout -k 1s 5s adb -d shell 'getprop ro.product.device; getprop sys.boot_completed; getprop ro.build.version.incremental'
-```
-
-Продолжай только при `OK`, `device` и значениях `Kon_Tiki2`, `1`, `13752`.
-В той же оболочке задай `target` по физическому порту единственного BOOX
-(например, `target=usb:3-4`, **не копируй номер с другого хоста**).
-Если порт неоднозначен, остановись.
-На этом ноутбуке оба `getvar` прошли вместе только при временном
-`18d1:d00d:k` на хосте **до** обнаружения Fastboot (`quirks=0x400`).
-Отключение LPM после подключения не помогло. Не менять глобальные
-параметры без согласия; проверить их возврат к исходным значениям.
+Only after `Pre-boot checks passed`, run **one** `fastboot boot` command (never use `flash`, `erase`, `oem`, or AVB modifications):
 
 ```bash
-timeout -k 1s 5s adb -d reboot bootloader
+timeout -k 2s 25s fastboot -s "${target:?Missing Kon-Tiki 2 USB port}" boot ./konos-mainline-probe.img
 ```
 
-Убедись, что BOOX вошёл в Fastboot на том же порту. Проверь обе переменные
-**одним процессом**: два отдельных запуска давали отказ на втором запросе
-при любом порядке.
-[12 декабря](M2-ram-bringup.md#2026-12-12-utc--остановка-до-ram-пробы-diag-sctlr-roundtrip-v4)
-клиент вернул 0 даже при `FAILED (remote: 'unknown command')`. Блок ниже
-проверяет весь вывод `37.0.1-android-tools`, включая строку времени.
-Не складывай успешные ответы разных сеансов.
+Note that `Sending ... OKAY` and `Booting ... OKAY` confirm only USB/Fastboot protocol transfer, not Linux kernel execution. Leave USB connected and monitor for ADB return or USB NCM (`1d6b:0104`, `192.168.249.2:8080`, 100 s watchdog in `tools/boot/ram-init.sh` — note marker-only probes without full init skip NCM/100 s and return in ~25–27 s).
 
-```bash
-check_fastboot() (
-  shopt -u nocasematch
-  local reply rc=0
-  local expected=$'^unlocked: yes\nproduct: sdm660\nFinished[.] Total time: [0-9]+[.][0-9]+s$'
-  reply=$(timeout -k 1s 5s fastboot -s "${target:?Не задан порт BOOX}" \
-    getvar unlocked getvar product 2>&1) || rc=$?
-  printf '%s\ngetvar exit: %d\n' "$reply" "$rc"
-  if (( rc == 0 )) && [[ $reply =~ $expected ]]; then
-    echo 'Обе проверки пройдены'
-  else
-    echo 'СТОП: не загружать образ' >&2
-    return "$((rc == 0 ? 1 : rc))"
-  fi
-)
-check_fastboot
-```
+## Recovery Workflow
 
-При `СТОП`, таймауте или смене устройства не загружай образ. Верни Android
-по инструкции ниже. Только после `Обе проверки пройдены` в текущем сеансе
-под наблюдением владельца выполни отдельно **один раз**:
-
-```bash
-timeout -k 2s 25s fastboot -s "${target:?Не задан порт BOOX}" boot ./konos-mainline-probe.img
-```
-
-Не используй `flash`, команды стирания, разблокировки или изменения AVB.
-`Sending … OKAY` и `Booting … OKAY` означают принятие команды, не успех пробы.
-
-## Как проверить результат
-
-До 75 секунд после `fastboot boot` оставь USB подключённым и не нажимай
-Power. Проверь возврат теми же двумя командами `adb` из первого блока:
-успех — `Kon_Tiki2`, `sys.boot_completed=1`, `13752` без ручного сброса.
-Этот контроль запрашивает включение MMU с `C=I=1` и проверяет
-`M: 0 → 1 → 0` до сброса. Вместо первой инструкции `start_kernel` код
-возвращается в idmap и проверяет EL1. Тело `start_kernel` не выполняется.
-NCM и 100-секундный watchdog здесь не ожидаются.
-
-Если тот же BOOX остался в Fastboot на проверенном порту, вернись через
-`timeout -k 1s 5s fastboot -s "${target:?Не задан порт BOOX}" reboot`.
-Если связи нет и Android сам не вернулся, удерживай Power около 20 секунд,
-отпусти, подожди несколько секунд, нажми Power примерно на 3 секунды.
-Проверь штатный Android через ADB. Не повторяй образ: отсутствие
-автовозврата не отличает отказ проверки от несработавшего сброса.
-
-## Промпт для агента на новом ноутбуке
-
-Ниже — исторический блок для уже выполненного контроля, не инструкция к запуску:
-
-```text
-Продолжи M2 проекта https://github.com/blestafist/KonOS на моём уже
-разблокированном BOOX Kon‑Tiki 2. Ноутбук — Linux-хост, цель — нативный
-Debian 13 ARM64 на читалке. Прочитай AGENTS.md, раздел про границу MMU
-в docs/milestones/M2-ram-bringup.md и docs/milestones/M2-handoff.md.
-НЕ ЗАПУСКАТЬ ПОВТОРНО. Исторический контроль — diag-ng0-start-v4. Ищи его в приватном
-artifacts/analysis/m2/diag-ng0-start-v4/boot/ либо воспроизведи по M2.
-В старом архиве roundtrip ДРУГОЙ образ, его не загружать.
-
-Текущий результат: diag-ng0-high-v4 на BOOX вернул Android 13752 за 26.28 с
-с маркером на входе в __primary_switched. Новый start проверяет вход
-в start_kernel, возврат через x27 в idmap и EL1 после finalise_el2.
-Не повторять ни один из ранее отправленных образов.
-
-Первый шаг: проверь SHA‑256 diag-ng0-start-v4 по хэшу 72edfb3e… из блока
-проверки M2-handoff.md. Проверь штатный Android
-Kon_Tiki2, boot_completed=1, build 13752 и затем Fastboot sdm660/unlocked=yes.
-Оба getvar — одним процессом на проверенном порту, как в блоке check_fastboot.
-Если владелец наблюдает за читалкой и готов вернуть Android кнопкой Power,
-выполни одну RAM-пробу fastboot boot с таймаутами по инструкции handoff.
-При неоднозначном USB-устройстве или несовпадении проверок остановись.
-Зафиксируй UTC, SHA‑256, оба OKAY/exit code, время и факт полного возврата
-Android по ADB за 75 с без Power. При потере связи сначала верни штатный
-Android и подтверди его по ADB, не делай второй загрузки в том же сеансе.
-
-Если Android вернулся сам: офлайн проверь путь до /init без маркера
-на входе в start_kernel. До новой пробы проверь встроенный /init, DTB,
-упаковку, хэш и отдельный протокол наблюдения: для watchdog 100 с окно
-75 с недостаточно. Не переноси эмуляторный вариант HVC на BOOX.
-Не выключай MMU по высокому виртуальному адресу: для маркера сначала
-вернись в idmap. Успех post-map не доказывает поиск /chosen. Сохрани оба
-исправления раннего чтения BSS в диагностике. Для полноценной сборки ядра
-из исходников используй исправление upstream 363cd2b81cfd, не бинарную замену.
-Если автовозврата нет: отдели настройку стека и векторов от finalise_el2,
-возврата через x27 и сброса. Не приписывай отказ одной инструкции.
-Подстановка байта BSS допустима только в QEMU.
-Предложи один различающий контроль, меняющий одну проверяемую гипотезу;
-проверь на хосте до нового отдельного аппаратного сеанса. QEMU не BOOX ABL.
-
-Дальше по M2: доказать собственный /init (PID 1, UID 0), USB NCM
-1d6b:0104 и HTTP 192.168.249.2:8080, затем штатный автовозврат через 100 с.
-До этого — headless и RAM-only: не монтировать eMMC, не трогать экран,
-не запускать Android-сервисы. Не прошивать, не стирать, не менять AVB
-или загрузочную цепочку, не использовать EDL/programmer в этой ветке.
-Малый read-only бэкап, Debian userspace, SSH и APT — следующие этапы,
-не часть этой пробы; Android root не цель.
-
-Обнови отчёт M2: отдели VERIFIED_DEVICE от QEMU, статического анализа
-и гипотез. Сырые логи, дампы, серийники и MAC оставь вне Git. Публикуй
-только воспроизводимые шаги, обезличенные результаты и хэши; перед
-коммитом и пушем проверь diff и получи явное согласие в новом сеансе.
-```
+- **If stuck in Fastboot on the same port:** run `timeout -k 1s 5s fastboot -s "$target" reboot`.
+- **If USB drops (`05c6:900e` or silent hang):** hold **Power ~20 s** to force hardware reset, release, wait a few seconds, then press **Power ~3 s** to boot back into stock Android, and verify `Kon_Tiki2` / `sys.boot_completed=1` / `13752` via ADB before attempting anything else. Never blindly re-upload a failed image in the same session.
