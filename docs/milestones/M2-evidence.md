@@ -332,6 +332,14 @@ relative to `preloop`. Eight GICv3 traces showed levels 0 and 1, all
 28 targets (`pure` + `core`) in the order of the v4 table, then the
 same PSCI marker at `+0x3e0e40`, exit 0.
 
+`prearch` sets the same bound to 3 (`71000e9f`), adding 17 `postcore`
+entries. All eight traces showed the 45 expected targets in order and
+PSCI exit 0. The injected board run logged `+0x3e0924` twice for one
+target: an IRQ saved that exact ELR and returned to the same PC with
+identical registers. Count that interrupted block only once. The clean
+`presubsys` board trace had the same effect at the level counter
+(`+0x3e0ef4`), not an extra iteration.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** fresh `unlocked: yes` and
 `product: sdm660` together per boot, Sending and Booting OKAY, exit 0.
 Elapsed seconds from command completion to port absent, `18d1:4ee2`,
@@ -340,6 +348,7 @@ and ADB `Kon_Tiki2 / 1 / 13752` matching the pre-boot check, without Power.
 | Probe | Uncompressed SHA-256 | Start → finish | Sending / Booting (s) | USB → Android → ADB (s) |
 |---|---|---|---|---|
 | `prepostcore` | `9002383b96d47e50e41d915fd382b166f9ee11a225c5928cb55de751756f7a86` | 20:31:41.816 → 20:31:41.955 | 0.110 / 0.020 | 0.50 → 26.62 → 26.67 |
+| `prearch` | `b4a68b68efd7521a95f5fdec84297dce30941f8e25cafb310ffa60742422dc0a` | 20:33:43.560 → 20:33:43.693 | 0.104 / 0.020 | 0.51 → 26.62 → 26.69 |
 
 ## What would prove `/init`
 
