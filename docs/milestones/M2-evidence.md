@@ -527,6 +527,26 @@ reached PSCI. Early board probes still made no direction reads.
 On the reader, the port briefly disappeared at +26.21 s and returned
 at +26.71 s before verified stock ADB.
 
+### All initcalls with the TLMM mask
+
+**QEMU only.** `maskall` removes the level bound from `maskprelate`
+(`cmp w20,#7` → `cmp w20,#8` at `+0x3e0ef8`). The physical DTB and
+PSCI marker are unchanged. The six generic `virt` runs reached PSCI.
+With the adjusted board DTB and 256 MiB of backing RAM, the BSS `00`
+run instead had a synchronous external abort (`ESR 0x96000010`) at
+`+0x1a6cc8`, the SMEM header read in
+[`qcom_smem_probe`](https://github.com/torvalds/linux/blob/v6.12/drivers/soc/qcom/smem.c#L1115-L1181).
+The DTB's `smem-mem@86000000` reserve is outside QEMU's original
+`0x40000000..0x4fffffff` RAM.
+
+With 1152 MiB of QEMU backing RAM, that address is backed by zero-filled
+memory. The boot DTB still advertises 256 MiB and retains the original
+SMEM reserve; no Qualcomm firmware behavior is synthesized. Both
+board runs reached the SMEM read without abort and returned to the
+marker. All eight final traces show the same 180 initcall targets in
+order across levels 0–7. This checks dispatch and return, not successful
+hardware initialization by each driver. No `maskall` run on the reader.
+
 ## What would prove `/init`
 
 The timer starts before USB setup. A reset alone cannot identify PID or UID.

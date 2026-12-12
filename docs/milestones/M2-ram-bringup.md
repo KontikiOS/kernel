@@ -87,6 +87,7 @@ For the full-size v4 series, the **original uncompressed** `Image.v4` is `7,534,
 | `diag-ng0-maskgpio-v4` | Levels 0–3, [reserve all TLMM lines via DTB](M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb) | `be0e6ac241b8d5264bd32ccb3a2678a1dc899012d81b6c6c35f9b3475485015f` | `21:00:59 UTC`: Android verified in `25.74 s` without Power. |
 | `diag-ng0-maskpredev-v4` | Levels 0–5 with the same TLMM mask | `b93a9ec5c7297cf3d8141c337e2ad82aea381f41ce676a21b255997483c761e1` | `21:02:36 UTC`: Android verified in `25.72 s` without Power. |
 | `diag-ng0-maskprelate-v4` | Levels 0–6 with the same TLMM mask | `d03fe40cd1ab22b1a7259aa94c3a16d86f4106a82ba0e725b954fde0d19ea183` | `21:04:17 UTC`: Android verified in `26.78 s` without Power. |
+| `diag-ng0-maskall-v4` | All levels with the same mask, [PSCI before waiting for initramfs](M2-evidence.md#all-initcalls-with-the-tlmm-mask) | `0d7f50a0f7c0db5a07ae4045e15895f44591e8503ede96fe7f6dddf9ea32d2af` | **QEMU only**: 8/8 traces, 180 calls, board model with RAM backing for SMEM. |
 
 ### Early BSS reads: source defect and QEMU reproduction
 **`VERIFIED_SOURCE`:** In Linux `v6.12`, [`arm64_use_ng_mappings`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/cpufeature.c#L114) defaults to `false` in `.bss`, yet the v4 Image reads it twice before clearing `.bss`. The [QEMU controls](M2-evidence.md#why-the-first-translation-failed-in-qemu) show how the byte value and load address affect the result. Neither was measured on BOOX.
