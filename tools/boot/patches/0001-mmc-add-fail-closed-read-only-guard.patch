@@ -1,22 +1,25 @@
 From: KontikiOS contributors <kontikios@example.invalid>
 Subject: [PATCH] mmc: add fail-closed read-only guard for bring-up
 
-Add CONFIG_MMC_RO_GUARD and mmc_core.ro_guard (default enabled via
-CONFIG_MMC_RO_GUARD_DEFAULT) to enforce fail-closed read-only access
-across MMC/eMMC block devices and passthrough paths during bring-up:
+Add CONFIG_MMC_RO_GUARD, CONFIG_MMC_RO_GUARD_DEFAULT, and
+CONFIG_MMC_RO_GUARD_LOCKED to enforce fail-closed read-only protection
+across MMC/eMMC block, ioctl, card-init, and protocol-request paths:
 
 - Force md->read_only and GD_READ_ONLY on all MMC block devices.
 - Reject BLKROSET(0), force_ro=0, write opens, and boot_wp sysfs writes.
 - Disable discard/secure-erase/write-zeroes queue limits and write cache/FUA.
 - Reject MMC_IOC_CMD, MMC_IOC_MULTI_CMD, and RPMB ioctl/frame routing.
 - Skip optional EXT_CSD_HPI_MGMT and EXT_CSD_CACHE_CTRL writes at card init.
-- Reject any non-READ request at mmc_blk_mq_issue_rq() as defense in depth.
+- Enforce volatile EXT_CSD allowlist in __mmc_switch(), block mmc_run_bkops(),
+  mmc_sanitize(), and mmc_erase().
+- Reject non-READ block requests in mmc_blk_mq_issue_rq() and reject
+  MMC_DATA_WRITE / mutating opcodes in mmc_mrq_prep() across normal and CQE paths.
 
 Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 ---
 --- a/drivers/mmc/core/Kconfig
 +++ b/drivers/mmc/core/Kconfig
-@@ -64,6 +64,24 @@
+@@ -64,6 +64,32 @@
  
  	  If unsure, say 8 here.
  
@@ -38,12 +41,20 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +	  Sets the default value of mmc_core.ro_guard to 1 unless overridden
 +	  on the kernel command line with mmc_core.ro_guard=0.
 +
++config MMC_RO_GUARD_LOCKED
++	bool "Lock MMC read-only guard against command-line override"
++	depends on MMC_RO_GUARD_DEFAULT
++	default y
++	help
++	  Forces mmc_ro_guard_active() to remain enabled regardless of
++	  kernel command line overrides such as mmc_core.ro_guard=0.
++
  config SDIO_UART
  	tristate "SDIO UART/GPS class support"
  	depends on TTY
 --- a/drivers/mmc/core/core.h
 +++ b/drivers/mmc/core/core.h
-@@ -84,6 +84,18 @@
+@@ -84,6 +84,25 @@
  
  /* Module parameters */
  extern bool use_spi_crc;
@@ -51,12 +62,19 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +extern bool mmc_ro_guard;
 +static inline bool mmc_ro_guard_active(void)
 +{
-+	return READ_ONCE(mmc_ro_guard);
++	return IS_ENABLED(CONFIG_MMC_RO_GUARD_LOCKED) || READ_ONCE(mmc_ro_guard);
 +}
++bool mmc_ro_guard_switch_allowed(struct mmc_card *card, u8 set,
++				 u8 index, u8 value);
 +#else
 +static inline bool mmc_ro_guard_active(void)
 +{
 +	return false;
++}
++static inline bool mmc_ro_guard_switch_allowed(struct mmc_card *card, u8 set,
++					       u8 index, u8 value)
++{
++	return true;
 +}
 +#endif
  
@@ -64,20 +82,157 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  #ifdef CONFIG_DEBUG_FS
 --- a/drivers/mmc/core/core.c
 +++ b/drivers/mmc/core/core.c
-@@ -61,6 +61,13 @@
+@@ -61,6 +61,120 @@
  bool use_spi_crc = 1;
  module_param(use_spi_crc, bool, 0);
  
 +#ifdef CONFIG_MMC_RO_GUARD
 +bool mmc_ro_guard = IS_ENABLED(CONFIG_MMC_RO_GUARD_DEFAULT);
++#ifdef CONFIG_MMC_RO_GUARD_LOCKED
++module_param_cb(ro_guard, &param_ops_bool_enable_only, &mmc_ro_guard, 0444);
++#else
 +module_param_named(ro_guard, mmc_ro_guard, bool, 0444);
++#endif
 +MODULE_PARM_DESC(ro_guard, "Enforce fail-closed read-only MMC/eMMC guard");
 +EXPORT_SYMBOL_GPL(mmc_ro_guard);
++
++bool mmc_ro_guard_switch_allowed(struct mmc_card *card, u8 set,
++				 u8 index, u8 value)
++{
++	if (!mmc_ro_guard_active())
++		return true;
++
++	if (set != EXT_CSD_CMD_SET_NORMAL)
++		return false;
++
++	switch (index) {
++	case EXT_CSD_HS_TIMING:
++	case EXT_CSD_BUS_WIDTH:
++	case EXT_CSD_POWER_CLASS:
++	case EXT_CSD_POWER_OFF_NOTIFICATION:
++	case EXT_CSD_CMDQ_MODE_EN:
++	case EXT_CSD_ERASE_GROUP_DEF:
++		return true;
++	case EXT_CSD_PART_CONFIG:
++		return card &&
++		       ((value & ~EXT_CSD_PART_CONFIG_ACC_MASK) ==
++			(card->ext_csd.part_config & ~EXT_CSD_PART_CONFIG_ACC_MASK));
++	default:
++		return false;
++	}
++}
++EXPORT_SYMBOL_GPL(mmc_ro_guard_switch_allowed);
++
++static bool mmc_ro_guard_mrq_allowed(struct mmc_host *host,
++				     struct mmc_request *mrq)
++{
++	if (!mmc_ro_guard_active())
++		return true;
++
++	if (mrq->data && (mrq->data->flags & MMC_DATA_WRITE)) {
++		if (!mrq->cmd || mrq->cmd->opcode != MMC_BUS_TEST_W) {
++			pr_warn_ratelimited("%s: ro_guard blocked MMC_DATA_WRITE (CMD%u)\n",
++					    mmc_hostname(host),
++					    mrq->cmd ? mrq->cmd->opcode : 0);
++			return false;
++		}
++	}
++
++	if (!mrq->cmd)
++		return true;
++
++	switch (mrq->cmd->opcode) {
++	case MMC_WRITE_DAT_UNTIL_STOP:
++	case MMC_WRITE_BLOCK:
++	case MMC_WRITE_MULTIPLE_BLOCK:
++	case MMC_PROGRAM_CID:
++	case MMC_PROGRAM_CSD:
++	case MMC_SET_WRITE_PROT:
++	case MMC_CLR_WRITE_PROT:
++	case SD_ERASE_WR_BLK_START:
++	case SD_ERASE_WR_BLK_END:
++	case MMC_ERASE_GROUP_START:
++	case MMC_ERASE_GROUP_END:
++	case MMC_ERASE:
++	case MMC_LOCK_UNLOCK:
++	case MMC_EXECUTE_WRITE_TASK:
++	case MMC_GEN_CMD:
++		pr_warn_ratelimited("%s: ro_guard blocked write/erase CMD%u\n",
++				    mmc_hostname(host), mrq->cmd->opcode);
++		return false;
++	case MMC_QUE_TASK_PARAMS:
++		if (!(mrq->cmd->arg & BIT(30))) {
++			pr_warn_ratelimited("%s: ro_guard blocked CQE write CMD44\n",
++					    mmc_hostname(host));
++			return false;
++		}
++		return true;
++	case MMC_SWITCH:
++		if (host->card && mmc_card_mmc(host->card) && !mrq->data) {
++			u32 arg = mrq->cmd->arg;
++			u8 mode = (arg >> 24) & 0x3;
++			u8 index = (arg >> 16) & 0xff;
++			u8 val = (arg >> 8) & 0xff;
++			u8 set = arg & 0xff;
++
++			if (mode != MMC_SWITCH_MODE_WRITE_BYTE ||
++			    !mmc_ro_guard_switch_allowed(host->card, set, index, val)) {
++				pr_warn_ratelimited("%s: ro_guard blocked CMD6 mode=%u idx=%u val=0x%02x set=%u\n",
++						    mmc_hostname(host), mode, index, val, set);
++				return false;
++			}
++		}
++		return true;
++	default:
++		if (mrq->cmd->opcode >= 60) {
++			pr_warn_ratelimited("%s: ro_guard blocked vendor CMD%u\n",
++					    mmc_hostname(host), mrq->cmd->opcode);
++			return false;
++		}
++		return true;
++	}
++}
++#else
++static inline bool mmc_ro_guard_mrq_allowed(struct mmc_host *host,
++					    struct mmc_request *mrq)
++{
++	return true;
++}
 +#endif
 +
  static int mmc_schedule_delayed_work(struct delayed_work *work,
  				     unsigned long delay)
  {
+@@ -300,6 +414,9 @@
+ 	unsigned int i, sz = 0;
+ 	struct scatterlist *sg;
+ 
++	if (!mmc_ro_guard_mrq_allowed(host, mrq))
++		return -EPERM;
++
+ 	if (mrq->cmd) {
+ 		mrq->cmd->error = 0;
+ 		mrq->cmd->mrq = mrq;
+@@ -459,6 +576,9 @@
+ 	return 0;
+ 
+ out_err:
++	if (!mmc_ro_guard_mrq_allowed(host, mrq))
++		return -EPERM;
++
+ 	if (mrq->cmd) {
+ 		pr_debug("%s: failed to start CQE direct CMD%u, error %d\n",
+ 			 mmc_hostname(host), mrq->cmd->opcode, err);
+@@ -1762,6 +1882,9 @@
+ 	unsigned int rem, to = from + nr;
+ 	int err;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	if (!(card->csd.cmdclass & CCC_ERASE))
+ 		return -EOPNOTSUPP;
+ 
 --- a/drivers/mmc/core/mmc.c
 +++ b/drivers/mmc/core/mmc.c
 @@ -1841,9 +1841,9 @@
@@ -103,6 +258,41 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  		unsigned int timeout_ms = MIN_CACHE_EN_TIMEOUT_MS;
  
  		timeout_ms = max(card->ext_csd.generic_cmd6_time, timeout_ms);
+--- a/drivers/mmc/core/mmc_ops.c
++++ b/drivers/mmc/core/mmc_ops.c
+@@ -602,6 +602,12 @@
+ 	bool use_r1b_resp;
+ 	unsigned char old_timing = host->ios.timing;
+ 
++	if (!mmc_ro_guard_switch_allowed(card, set, index, value)) {
++		pr_warn_ratelimited("%s: ro_guard blocked CMD6 index=%u val=0x%02x\n",
++				    mmc_hostname(card->host), index, value);
++		return -EPERM;
++	}
++
+ 	mmc_retune_hold(host);
+ 
+ 	if (!timeout_ms) {
+@@ -977,6 +983,9 @@
+ 		return;
+ 	}
+ 
++	if (mmc_ro_guard_active())
++		return;
++
+ 	if (!card->ext_csd.raw_bkops_status ||
+ 	    card->ext_csd.raw_bkops_status < EXT_CSD_BKOPS_LEVEL_2)
+ 		return;
+@@ -1038,6 +1047,9 @@
+ 	struct mmc_host *host = card->host;
+ 	int err;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	if (!mmc_can_sanitize(card)) {
+ 		pr_warn("%s: Sanitize not supported\n", mmc_hostname(host));
+ 		return -EOPNOTSUPP;
 --- a/drivers/mmc/core/queue.c
 +++ b/drivers/mmc/core/queue.c
 @@ -352,7 +352,7 @@
