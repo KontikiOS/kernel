@@ -142,3 +142,69 @@ configuration (`scripts/extract-ikconfig` on the factory Image) has
 agrees with the [Android key rather than switch capability](M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb).
 **`UNKNOWN`:** actual closed level, bounce and IRQ delivery in Linux.
 Do not use the vendor work delay as a measured debounce interval.
+
+## hall-1 — single-line input diagnostic
+
+**`VERIFIED_SOURCE`:** relative to the prior GPIO105 probe only the
+GPIO character device v2 is enabled (v1 off). The diagnostic DTS
+includes the review DTS and overrides only the reservation. Neither
+the default board nor the r5 initramfs changes. No input driver,
+assigned pin state, CPU frequency change or new regulator is involved.
+
+```bash
+C=$W/hall-cdev
+D=$W/hall-1
+MAKEFLAGS=-j4 bash tools/boot/build_ram_kernel.sh "$PATCHED_LINUX" \
+  "$B/stock-geometry.img" "$R/initramfs.cpio.xz" "$C" \
+  tools/boot/{trixie-ram,hall-input}.config
+cmp "$R/board.dtb" "$C/board.dtb"
+cmp <(grep -v GPIO_CDEV "$R/.config") <(grep -v GPIO_CDEV "$C/.config")
+grep -Fx CONFIG_GPIO_CDEV=y "$C/.config"
+grep -Fx '# CONFIG_GPIO_CDEV_V1 is not set' "$C/.config"
+mkdir "$D"
+clang -E -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+  -I"$PATCHED_LINUX/arch/arm64/boot/dts/qcom" -I"$PATCHED_LINUX/include" \
+  tools/boot/sdm636-onyx-kontiki2-hall.dts |
+  "$C/scripts/dtc/dtc" -I dts -O dtb -o "$D/board.dtb" -
+cmp "$B/trixie-gpio105-r5/board.dtb" "$D/board.dtb"
+python3 tools/boot/build_mainline_boot.py "$B/stock-geometry.img" \
+  "$C/Image.gz" "$D/board.dtb" "$D/boot"
+```
+
+Private build identifiers, not downloads:
+
+| File | SHA-256 |
+|---|---|
+| Image | `bcda76c1d32808fd8c252f637821ca2190e72ec10fe5b73d0b64645673b6867b` |
+| DTB | `08d621623523777893d9ca5f3dd507946106ddff2f011ddbb11c1ca2ee87d720` |
+| Boot image (4,698,112 bytes) | `605a6420809ea0ba926d8d8e7bf7d808b7f8dff9bc60121972cdde6c1b4b7ef5` |
+
+**QEMU only:** the exact Image, checked against the packed payload,
+booted on `virt` with eight CPUs. Verified the 300 s watchdog process,
+pinned SSH, rootfs hash, Debian handoff, udev, SSH and active fallback,
+SFTP delivery of the hashed kit, tmpfiles cleanup, no failed units and
+reset. Both `level` and `edges` rejected the missing TLMM driver. No
+board DTB, USB NCM, actual GPIO or IRQ was exercised by QEMU.
+
+Use the signed Trixie arm64 index for `gpiod` and `libgpiod3`
+`2.2.1-2+deb13u1`. Copy only `gpiodetect`, `gpioinfo`, `gpioget`,
+`gpiomon`, dereferenced `libgpiod.so.3` and `tools/boot/hall-input.sh`
+to a private kit. Verify its SHA-256 manifest again in `/run/hall`
+on the tmpfs guest. Do not send `gpioset`. With that directory first
+in `PATH` and `LD_LIBRARY_PATH`, use `sh hall-input.sh level` or
+`sh hall-input.sh edges`. The helper checks the live reservation and
+cached line information first. This is **not** passive MMIO: requesting
+the line can select GPIO, and monitoring configures input and IRQs.
+No bias change is requested. Abort on wrong mask, owner or direction.
+
+**Device procedure, separate approval required:** check stock Android
+`Kon_Tiki2 / 1 / 13752` before and after the single RAM boot. Keep
+the [USB and SSH checks](M2-ssh-debian.md#ssh-probe) and both recovery
+timers. With the cover open record the initial level. During monitoring
+capture `/proc/interrupts` for GPIO105 before and after several
+deliberate close/open transitions, while the IRQ is still requested.
+Record monotonic edges without filtering and verify stable levels in
+both positions between runs. Check kernel messages and failed units,
+then reboot to Android. Require repeatable polarity and bounce evidence
+before adding a separate `SW_LID` test; never infer closure from a
+missing event.

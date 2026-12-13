@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Diagnostic only. No pin state, supply, interrupt or input device at boot.
+#include "sdm636-onyx-kontiki2-review.dts"
+
+&tlmm {
+	gpio-reserved-ranges = <0 105>, <106 8>;
+};
