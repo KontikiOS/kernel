@@ -521,6 +521,17 @@ input driver. **`UNKNOWN`:** whether that read is safe on the reader.
 Keep the boot default at `<0 114>`; do not combine this experiment with
 transport or Debian changes.
 
+**`VERIFIED_DEVICE` (stock Android 13752 after Trixie r4):** The live
+`onyx-hall` input device was under `soc:onyx_hall`. `/proc/interrupts`
+listed `msmgpio 105 Edge onyx-hall`, with zero counts at the sample.
+The input device advertised key events, not switches (`ev=3`, `sw=0`).
+No cover movement or event polarity was tested. **`VERIFIED_SOURCE`:**
+stock `hall_vdd-supply` points to `pm660l_bob`, also the parent of the
+USB PHY's L7 rail in the review DTS. Do not toggle it to test the sensor.
+Linux 6.12 `msm_gpio_get_direction()` reads the control register, not
+the pin level read by `msm_gpio_get()`. A successful single-line boot
+alone would therefore not prove that the cover works.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** same pre/post ADB and Fastboot
 checks as `deferpin`, exit 0, no Power.
 

@@ -454,6 +454,20 @@ whose stub in `include/linux/pm_opp.h` returns `-EOPNOTSUPP`. An offline
 none of the eight CPU nodes in the built DTB has `clocks` or an OPP
 reference. This is not a tested power-domain fix or a frequency reading.
 
+**`VERIFIED_DEVICE` (stock Android 13752 only):** After the r4 return,
+the `msm` driver exposed these policies in sysfs (kHz):
+
+| CPUs | Available frequencies | Sampled `scaling_cur_freq` |
+|---|---|---|
+| 0–3 | 633600, 902400, 1113600, 1401600, 1536000, 1612800 | 1612800 |
+| 4–7 | 1113600, 1401600, 1747200, 1804800 | 1113600 |
+
+**`VERIFIED_SOURCE`:** Stock `qcom,msm-cpufreq` uses two clocks from
+`qcom,clk-cpu-osm` and lists more rates than the running policies expose.
+Do not copy those tables as mainline OPPs. Linux 6.12
+`drivers/cpufreq/qcom-cpufreq-hw.c` requires the hardware domain to
+already be enabled. Its state on RAM boot is **`UNKNOWN`**.
+
 **`VERIFIED_DEVICE` — incomplete soak:** One SSH session recorded 14
 successful samples from uptime 83.57 to 865.18 s (781.61 s apart).
 Minimum sampled `MemAvailable` was 2,482,972 kB. The next check stopped
