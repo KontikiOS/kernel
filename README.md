@@ -71,8 +71,12 @@ python3 -m unittest discover -s tools/boot -v
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
+  - `sdm636-onyx-kontiki2-wireless.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — isolated Kon-Tiki 2 WCN3990 Wi-Fi/BT RAM-boot DTS (`remoteproc_mss`, `wifi@18800000`, `blsp2_uart1` Bluetooth, `gpio-reserved-ranges = <0 114>`, `sdhc_*`/`mdss` disabled)
   - `mainline-probe.config` — minimal `allnoconfig` fragment (`69` options, block/MMC/DRM/MSM serial disabled, `PANIC_TIMEOUT=10`)
-  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`4` unit tests)
+  - `wireless.config` & `wireless-modules.config` — built-in (`=y`) and Debian 13 modular (`=m`) WCN3990/ath10k/hci_qca/QMI/QRTR/IOMMU kernel config fragments
+  - `patches/0001..0003` — Linux `6.12` backport patches (`qcom_pd_mapper` SDM630/SDM636 match, `sdm630.dtsi` WCN3990 node, Kon-Tiki 2 wireless DTS)
+  - `build_mainline_boot.py`, `build_ram_probe.py`, & `test_wireless_build.py` — legacy v0 image packagers (`4` unit tests) and wireless DTS/config/patch checks (`3` unit tests)
+  - `wireless-diag.sh` — read-only on-device Wi-Fi/Bluetooth/remoteproc/QRTR/IOMMU diagnostic script
   - `ram-init.sh`, `syscall_smoke.c`, `sctlr-roundtrip.S` — minimal PID 1 USB NCM/HTTP watchdog init (`100 s`), `getrandom`/`futex` check, and idmap MMU roundtrip probe
 
 ## Licensing & Attribution
