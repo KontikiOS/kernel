@@ -42,7 +42,7 @@
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Confirmed** (`maskinit`, HTTP marker, Android in `126.66 s`) |
 | USB NCM (`1d6b:0104`) | SDM636 USB controller not emulated | **Confirmed** (HTTP at `192.168.249.2:8080`) |
 | Debian 13 tmpfs root, systemd PID 1, SSH/SFTP | **Confirmed** (virtio) | **Confirmed** ([r5](docs/milestones/M2-ssh-debian.md#trixie-r5-keep-tmpfiles-cleanup-on-a-blockless-kernel), 30 minutes over NCM, CPUs `0-7`) |
-| [TLMM GPIO105](docs/milestones/M4-gpio.md) | Not modeled | **Boot confirmed** with only GPIO105 unreserved; cover events untested |
+| [TLMM GPIO105](docs/milestones/M4-gpio.md) & [`GPIO_MAP.md`](docs/hardware/GPIO_MAP.md) | `lid_probe` + DT/config offline tests pass | **GPIO105 levels/IRQs confirmed** (`hall-1`/`hall-2`); `<8 4>` & `SW_LID` device tests await owner approval |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
 
@@ -66,15 +66,19 @@ python3 -m unittest discover -s tools/boot -v
 
 ## Repository Structure
 
+- [`docs/hardware/GPIO_MAP.md`](docs/hardware/GPIO_MAP.md) — Complete 114-line Kon-Tiki 2 TLMM GPIO map, subsystem pinouts, and protected-range analysis
+- [`docs/milestones/M4-gpio.md`](docs/milestones/M4-gpio.md) — M4 TLMM hang root cause, diagnostic patch, `GPIO105` Hall measurements, and `SW_LID` bring-up
 - [`docs/research/mainline-feasibility.md`](docs/research/mainline-feasibility.md) — Linux 6.12 `sdm636.dtsi` vs Note Air 1 (`GlassineOS/linux`) and Kon-Tiki 2 subsystem portability assessment
 - [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
-  - `mainline-probe.config` — minimal `allnoconfig` fragment (`69` options, block/MMC/DRM/MSM serial disabled, `PANIC_TIMEOUT=10`)
-  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`4` unit tests)
-  - `ram-init.sh`, `syscall_smoke.c`, `sctlr-roundtrip.S` — minimal PID 1 USB NCM/HTTP watchdog init (`100 s`), `getrandom`/`futex` check, and idmap MMU roundtrip probe
+  - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — minimal `<8 4>` TLMM reservation candidate and `EV_SW`/`SW_LID` `gpio-keys` DTS
+  - `mainline-probe.config`, `tlmm-diag.config`, `lid.config` — `allnoconfig` fragments (block/MMC/DRM/MSM serial/autosleep disabled)
+  - `patches/0001-pinctrl-msm-tlmm-diag.patch` — opt-in single-pin TLMM MMIO read diagnostic (`CONFIG_PINCTRL_MSM_TLMM_DIAG`)
+  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`11` offline unit tests total across `tools/boot/`)
+  - `ram-init.sh`, `syscall_smoke.c`, `lid_probe.c`, `tlmm-diag.sh`, `lid-diag.sh`, `sctlr-roundtrip.S` — init/diagnostics and QEMU/host helpers
 
 ## Licensing & Attribution
 

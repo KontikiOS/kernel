@@ -294,3 +294,102 @@ both positions between runs. Check kernel messages and failed units,
 then reboot to Android. Require repeatable polarity and bounce evidence
 before adding a separate `SW_LID` test; never infer closure from a
 missing event.
+
+## Complete 114-GPIO map and factory TLMM root-cause analysis
+
+**`VERIFIED_SOURCE`:** All 114 TLMM GPIOs (`0–113`), `SDC_QDSD` pins
+(`114–120`), and PMIC GPIOs (`PM660`/`PM660L`) are documented in
+[GPIO_MAP.md](../hardware/GPIO_MAP.md), synthesized from the pinned
+stock FDT, disassembled `4.4.194` factory `Image`, Linux `6.12`
+`pinctrl-sdm660.c`, GlassineOS (`sdm636-onyx-noteair.dts`), upstream
+SDM630/636/660 trees, and sibling KontikiOS bring-up branches.
+
+Disassembly of `konos-stock-kernel.Image` (`4.4.194-perf-g59cec5a-dirty`)
+confirms:
+
+- `msm_gpio_template` (`0xffffff8008fa9390`) omits `.get_direction`, and
+  `gpiochip_add()` (`0xffffff80083a480c`) checks `direction_input == NULL`
+  in RAM (`+0x18c`) without reading any TLMM `GPIO_CTL` register at probe.
+- `msm_gpio_dbg_show()` (`0xffffff80083a1dd8`) *does* iterate all 114
+  pins and reads `GPIO_CTL` (`ldr w0, [x0]`), matching Note Air 1's
+  observation that reading `/sys/kernel/debug/gpio` triggers a TZ/XPU
+  `05c6:900e` fault on protected lines.
+- `onyx_gpio_mem()` / `onyx_gpio_set()` (`0xffffff8008c278e4` /
+  `0xffffff8008c27394`) directly reads and writes `GPIO_CTL` and `GPIO_IO`
+  during suspend for **39 GPIOs** (`4–7, 14–15, 21–25, 29–33, 40–41, 46,
+  48, 53–54, 61–64, 66–71, 74–77, 86, 90, 93`), proving those 39 lines are
+  HLOS-accessible in stock Android.
+- All upstream SDM630/636/660 board DTS files (`xperia-nile`, `ganges-mermaid`,
+  `xiaomi-lavender`, `whyred`, `platina`, `jasmine`, `beckham`, `x00td`,
+  `zangyapro`) and GlassineOS `sdm636-onyx-noteair.dts` reserve
+  `gpio-reserved-ranges = <8 4>` (BLSP3 `spi_3`, `0x03908000`–`0x0390b000`,
+  disabled `spi@c177000` in stock DT); `xiaomi-jason` also reserves `<0 4>`.
+  On Kon-Tiki 2, `GPIO 105` is `VERIFIED_DEVICE` safe (`hall-1`/`hall-2`),
+  while isolating the exact failing offset(s) among the remaining lines
+  requires authorized device execution.
+
+## TLMM single-pin diagnostic & minimal `<8 4>` candidate
+
+- **Diagnostic patch (never fakes `get_direction`):**
+  [`tools/boot/patches/0001-pinctrl-msm-tlmm-diag.patch`](../../tools/boot/patches/0001-pinctrl-msm-tlmm-diag.patch)
+  adds opt-in `CONFIG_PINCTRL_MSM_TLMM_DIAG` (default `n`, depends on
+  `DEBUG_FS`). It populates `pctrl->phys_base[]` for tiled controllers,
+  adds optional `pinctrl_msm.trace_ctl=1` pre/post MMIO logging, and
+  exposes `/sys/kernel/debug/pinctrl-msm-diag-3100000.pinctrl/{valid_mask,probe_pin}`
+  for read-only single-pin `GPIO_CTL`/`GPIO_IO` inspection from an
+  already-booted `<0 114>` or `<8 4>` SSH session.
+- **Candidate minimal DTS & config:**
+  [`tools/boot/sdm636-onyx-kontiki2-tlmm-diag.dts`](../../tools/boot/sdm636-onyx-kontiki2-tlmm-diag.dts)
+  overrides `&tlmm` to `gpio-reserved-ranges = <8 4>;` (keeping
+  `sdm636-onyx-kontiki2-review.dts` at `<0 114>` as the recovery control),
+  paired with [`tools/boot/tlmm-diag.config`](../../tools/boot/tlmm-diag.config)
+  and guest helper [`tools/boot/tlmm-diag.sh`](../../tools/boot/tlmm-diag.sh).
+
+## Standard `SW_LID` (`gpio-keys`) support (offline-verified; awaiting hardware approval)
+
+Based on the `VERIFIED_DEVICE` `hall-1`/`hall-2` measurements (`GPIO 105`:
+`1` = open, `0` = closed, 12 alternating edges matching 12 IRQ 41 increments):
+
+- **DTS:** [`tools/boot/sdm636-onyx-kontiki2-lid.dts`](../../tools/boot/sdm636-onyx-kontiki2-lid.dts)
+  sets `gpio-reserved-ranges = <8 4>;`, configures `hall_default`
+  (`gpio105`, `function = "gpio"`, `drive-strength = <2>`, `bias-pull-up`),
+  and adds `gpio-keys/switch-lid` (`gpios = <&tlmm 105 GPIO_ACTIVE_LOW>`,
+  `linux,input-type = <EV_SW>`, `linux,code = <SW_LID>`, `linux,can-disable`).
+  `wakeup-source` and automatic suspend remain disabled.
+- **Kernel config:** [`tools/boot/lid.config`](../../tools/boot/lid.config)
+  enables `CONFIG_INPUT`, `CONFIG_INPUT_EVDEV`, `CONFIG_INPUT_KEYBOARD`,
+  and `CONFIG_KEYBOARD_GPIO`, with `# CONFIG_PM_AUTOSLEEP is not set`.
+- **Userspace verification & offline tests:**
+  [`tools/boot/lid_probe.c`](../../tools/boot/lid_probe.c) (freestanding
+  AArch64 `EVIOCGBIT`/`EVIOCGSW` & event watcher),
+  [`tools/boot/lid-diag.sh`](../../tools/boot/lid-diag.sh), and
+  [`tools/boot/test_gpio_lid.py`](../../tools/boot/test_gpio_lid.py) (`11/11`
+  host unit tests passing, including `lid_probe` ARM64 ELF compilation and
+  `qemu-aarch64-static` `11.1.4` execution check; `qemu-system-aarch64` is
+  not present in this host environment).
+
+### Reproducible offline builds (`VERIFIED_SOURCE`)
+
+Re-verified `r5` control byte-for-byte with `build_ram_kernel.sh` (`SHA256SUMS`
+matched `98d9deb51e6a505decfb03986a13f57f1d339f2b64bc2c6de7c98deb6e1e6507`),
+and built both new targets cleanly with `LLVM=1` (`clang 23.1.5`):
+
+| Target | `BOARD_DTS` | Config fragments | `Image` SHA-256 | `board.dtb` SHA-256 | `konos-mainline-probe.img` SHA-256 (bytes) |
+|---|---|---|---|---|---|
+| `tlmm-diag` | `sdm636-onyx-kontiki2-tlmm-diag.dts` (`<8 4>`) | `trixie-ram.config`, `tlmm-diag.config` | `8b528eceb21703f50f4ac373718db5cf67a49a826c1845ab8b366efd488d22e6` | `2c004bc4cde3e99c4d6e18a5cbf5652c5961d1d82165e1263a58d2d500333b67` | `32441cd98a79a3d3cf4777260f37762173177b56d0383d24c2f203b563096fc9` (4,734,976) |
+| `lid` | `sdm636-onyx-kontiki2-lid.dts` (`<8 4>`, `SW_LID`) | `trixie-ram.config`, `lid.config` | `97ecc8775ad3fa989b83fff8ef323ad26a4da10a4aa90a054eb2eb3c66fec9fc` | `c8a7025ab39d05fa0d95b084e09230920cc193f28fcd97d1fd229c20c6ab0fb0` | `04a87f7892b4869385ae641c716cc2ec12c1a956ca876c8df4e9e9316abf5c23` (4,714,496) |
+
+- **Hardware testing gate (awaiting explicit owner approval):**
+  1. **Experiment 1 — `<8 4>` boot check:** RAM-only `fastboot boot` of
+     `tlmm-diag` (`<8 4>`) with `300 s`/`2400 s` recovery timers and stock
+     Android check before & after. If it reaches SSH, `0–7` and `12–113` are
+     proven safe at probe; if it faults into `05c6:900e`, boot `<0 114>` +
+     `tlmm-diag.config` and run `tlmm-diag.sh` single-pin `probe_pin` over SSH
+     with pre-read flush to pinpoint the exact failing offset(s).
+  2. **Experiment 2 — `SW_LID` verification:** RAM-only `fastboot boot` of
+     `lid-build` (`sdm636-onyx-kontiki2-lid.dts` + `lid.config`), run
+     `lid-diag.sh state` and `lid-diag.sh watch 600 64` across deliberate
+     cover open/close transitions, and confirm `autosleep` remains `off`.
+  3. **Experiment 3 — 30-minute stability soak:** Run the final verified
+     `SW_LID` + minimal-reservation RAM image for 30 minutes over USB NCM SSH,
+     then verify clean return to stock Android `Kon_Tiki2 / 1 / 13752`.
