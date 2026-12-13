@@ -67,14 +67,22 @@ python3 -m unittest discover -s tools/boot -v
 ## Repository Structure
 
 - [`docs/research/mainline-feasibility.md`](docs/research/mainline-feasibility.md) — Linux 6.12 `sdm636.dtsi` vs Note Air 1 (`GlassineOS/linux`) and Kon-Tiki 2 subsystem portability assessment
+- [`docs/audio/AUDIO_HARDWARE_AND_BRINGUP.md`](docs/audio/AUDIO_HARDWARE_AND_BRINGUP.md) — ADSP/remoteproc, `sdm660-snd-card-skush`, AW88194 (`0x34`), firmware, Linux 6.12 backports, and `pm660_l6` cross-subsystem dependency
+- [`docs/audio/AUDIO_VALIDATION_PLAN.md`](docs/audio/AUDIO_VALIDATION_PLAN.md) — staged RAM-only hardware validation runbook for Kon-Tiki 2 speaker playback
 - [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
+  - `sdm636-onyx-kontiki2-audio.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — isolated ADSP + `SECONDARY_MI2S_RX` + AW88194 (`@34`, GPIO 65 reset) speaker bring-up DTS (`gpio-reserved-ranges = <0 65>, <66 48>`)
   - `mainline-probe.config` — minimal `allnoconfig` fragment (`69` options, block/MMC/DRM/MSM serial disabled, `PANIC_TIMEOUT=10`)
-  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`4` unit tests)
+  - `audio.config` & `audio-modules.config` — built-in (`=y`) RAM-only and Debian 13 modular (`=m`) ADSP/QDSP6/SM8250/AW88194 kernel config fragments
+  - `patches/0001..0007` — Linux `6.12` backport patches (`qcom_pd_mapper` SDM630/SDM636 match, `gcc-sdm660` LPASS/CDSP vote clocks & GDSCs, `sdm630.dtsi` APR PD & `lpass_smmu` clocks, `q6afe`/`q6asm-dai` reliability fixes, `sm8250` `qcom,sdm660-sndcard` + `SECONDARY_MI2S_RX` shutdown fix, `aw88194` smart PA driver, Kon-Tiki 2 audio DTS)
+  - `build_mainline_boot.py`, `build_ram_probe.py`, & `test_audio_build.py` — legacy v0 image packagers (`5` unit tests) and audio DTS/config/patch/UCM2 checks (`3` unit tests)
+  - `audio-diag.sh` — read-only on-device ADSP/remoteproc/I2C/ALSA diagnostic script
   - `ram-init.sh`, `syscall_smoke.c`, `sctlr-roundtrip.S` — minimal PID 1 USB NCM/HTTP watchdog init (`100 s`), `getrandom`/`futex` check, and idmap MMU roundtrip probe
+- [`tools/audio/`](tools/audio/):
+  - `ucm2/` & `asound-speaker-init.sh` — minimal ALSA UCM2 profile (`Onyx-KonTiki2.conf`, `HiFi.conf`) and `amixer` speaker routing script for Debian 13
 
 ## Licensing & Attribution
 
