@@ -267,3 +267,44 @@ passes `skip_initramfs`; this result does not authorize loading an
 external Debian rootfs on the reader. A reader-specific handoff and
 its load bounds still need verification. No 30-minute stability or
 CPU-frequency measurements on hardware have been made.
+
+### QEMU-only tmpfs `switch_root` handoff
+
+The earlier private handoff archives were malformed: an XZ CPIO was
+rejected because this kernel has no XZ initramfs decoder, and a gzip CPIO
+followed by raw `newc` data failed with `invalid magic`. Keep the whole
+initramfs as one gzip stream around one `newc` archive.
+
+`tools/boot/test_trixie_switchroot_qemu.sh` builds that archive from the
+pinned Debian tar, the hash-pinned BusyBox extracted from the private SSH
+initramfs, and the smoke files. It verifies the rootfs digest, mounts a
+384 MiB tmpfs, extracts Debian there, mounts proc/sys/dev in the initramfs,
+and uses BusyBox `switch_root` to start Debian systemd as PID 1. Its
+positive test checks glibc, procfs/sysfs/devtmpfs, cgroup2 memory, udev,
+four CPUs, memory, journals, failed units and reset; a second boot uses a
+deliberately wrong digest and verifies rejection and reset before handoff.
+Only the pinned BusyBox is copied from the SSH archive; its SSH host key is
+not included in this test initramfs.
+
+```bash
+bash tools/boot/test_trixie_switchroot_qemu.sh \
+  "$PRIVATE/trixie-virt/Image" "$PRIVATE/trixie-arm64.tar" \
+  "$PRIVATE/ssh.cpio.gz" "$PRIVATE/trixie-switchroot-qemu"
+```
+
+**QEMU only:** With QEMU 11.1.4, Linux 6.12, four virtual CPUs and 768 MiB,
+the handoff passed. Debian systemd 257.13 was PID 1, glibc reported `2.41`,
+udev was active, and `MemTotal`/`MemAvailable` were `763964`/`499696 kB`.
+The wrong-hash run printed `rootfs.tar.gz: FAILED`, emitted the rejection
+marker, and reset without starting systemd. Two independent builds produced
+the same initramfs SHA-256:
+`cb774edd76d65c125dd0ff6a36582361d47f60414847fe73dcc1b4f790b9ef3d`.
+For this ad-hoc `trixie-virt` build, the fresh kernel is
+`arch/arm64/boot/Image` (`44346c4b...`); the top-level `Image`
+(`c0e05dc2...`) is stale and predates the proc-sysctl, file-locking and
+UTS-namespace config fixes. The normal `build_ram_kernel.sh` output copies
+its freshly built image to the top level.
+
+This proves only the QEMU handoff and integrity guard. Debian has not
+booted on the reader; NCM delivery, post-switch SSH, physical memory
+headroom, CPU frequencies and 30-minute stability remain unverified.
