@@ -71,7 +71,7 @@ python3 -m unittest discover -s tools/boot -v
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
-  - `sdm636-onyx-kontiki2-emmc-ro.dts`, `emmc-ro.config`, and `patches/0001-mmc-add-fail-closed-read-only-guard.patch` / `patches/0002-kontiki2-emmc-ro-dts.patch` (`GPL-2.0-only`) — isolated read-only eMMC bring-up DTS, config fragment, and Linux 6.12 `CONFIG_MMC_RO_GUARD` patch (compile-tested with `LLVM=1`; unverified on device)
+  - `sdm636-onyx-kontiki2-emmc-ro.dts`, `emmc-ro.config`, `patches/0001-mmc-add-fail-closed-read-only-guard.patch` / `patches/0002-kontiki2-emmc-ro-dts.patch`, `emmc-qemu-virt.config`, `emmc_ro_adversary.c`, and `test_emmc_ro_qemu.sh` — isolated read-only eMMC bring-up DTS, config fragment, Linux 6.12 `CONFIG_MMC_RO_GUARD` patch, and QEMU virtual eMMC adversarial test harness (QEMU-verified only; unverified on physical hardware)
   - `mainline-probe.config` — minimal `allnoconfig` fragment (`69` options, block/MMC/DRM/MSM serial disabled, `PANIC_TIMEOUT=10`)
   - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`4` unit tests)
   - `ram-init.sh`, `syscall_smoke.c`, `sctlr-roundtrip.S` — minimal PID 1 USB NCM/HTTP watchdog init (`100 s`), `getrandom`/`futex` check, and idmap MMU roundtrip probe
