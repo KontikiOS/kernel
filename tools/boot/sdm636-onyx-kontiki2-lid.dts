@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// Standard EV_SW/SW_LID Hall cover sensor support for ONYX BOOX Kon-Tiki 2.
+// Verified hardware parameters on GPIO105:
+//   - raw 1 = cover open, raw 0 = cover closed (GPIO_ACTIVE_LOW)
+//   - bias-pull-up, 2 mA drive strength (stock gpio_hall_active/suspend)
+//   - automatic suspend and wakeup-source remain disabled for now.
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "sdm636-onyx-kontiki2-review.dts"
+
+/ {
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&hall_default>;
+
+		switch-lid {
+			label = "Hall Effect Sensor";
+			gpios = <&tlmm 105 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			linux,can-disable;
+		};
+	};
+};
+
+&tlmm {
+	/*
+	 * Reserve only BLSP3 (GPIOs 8-11), matching SDM636/Note Air 1 TZ/XPU
+	 * ownership, instead of global <0 114>.
+	 */
+	gpio-reserved-ranges = <8 4>;
+
+	hall_default: hall-default-state {
+		pins = "gpio105";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};
