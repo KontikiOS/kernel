@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Sun, 13 Dec 2026 15:40:00 +0100
+Subject: [PATCH 3/7] arm64: dts: qcom: sdm630: add ADSP protection-domain and
+ lpass_smmu resources
+
+Backport two upstream SDM630/SDM660 ADSP fixes required on Linux 6.12.0:
+1. Add GCC_HLOS1_VOTE_LPASS_ADSP_SMMU_CLK and HLOS1_VOTE_LPASS_ADSP_GDSC
+   to lpass_smmu@5100000 (upstream commit a044cc859dc9).
+2. Add qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd" to q6afe,
+   q6asm, and q6adm under adsp_pil/glink-edge/apr.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+diff --git a/arch/arm64/boot/dts/qcom/sdm630.dtsi b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+index 1234567890ab..abcdef012345 100644
+--- a/arch/arm64/boot/dts/qcom/sdm630.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+@@ -1210,6 +1210,11 @@
+ 			compatible = "qcom,sdm630-smmu-v2", "qcom,smmu-v2";
+ 			reg = <0x05100000 0x40000>;
+ 			#iommu-cells = <1>;
++
++			clocks = <&gcc GCC_HLOS1_VOTE_LPASS_ADSP_SMMU_CLK>;
++			clock-names = "bus";
++
++			power-domains = <&gcc HLOS1_VOTE_LPASS_ADSP_GDSC>;
+ 
+ 			#global-interrupts = <2>;
+ 			interrupts =
+@@ -2297,6 +2302,8 @@
+ 					q6afe: service@4 {
+ 						compatible = "qcom,q6afe";
+ 						reg = <APR_SVC_AFE>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++
+ 						q6afedai: dais {
+ 							compatible = "qcom,q6afe-dais";
+ 							#address-cells = <1>;
+@@ -2308,6 +2315,8 @@
+ 					q6asm: service@7 {
+ 						compatible = "qcom,q6asm";
+ 						reg = <APR_SVC_ASM>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++
+ 						q6asmdai: dais {
+ 							compatible = "qcom,q6asm-dais";
+ 							#address-cells = <1>;
+@@ -2320,6 +2329,8 @@
+ 					q6adm: service@8 {
+ 						compatible = "qcom,q6adm";
+ 						reg = <APR_SVC_ADM>;
++						qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
++
+ 						q6routing: routing {
+ 							compatible = "qcom,q6adm-routing";
+ 							#sound-dai-cells = <0>;
+-- 
+2.47.0

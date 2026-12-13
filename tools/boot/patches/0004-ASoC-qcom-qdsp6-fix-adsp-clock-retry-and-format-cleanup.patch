@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Sun, 13 Dec 2026 15:40:00 +0100
+Subject: [PATCH 4/7] ASoC: qcom: qdsp6: retry LPASS clock set on ADSP settle
+ and clean up failed prepare
+
+Backport two SDM660 ADSP reliability fixes from GlassineOS/linux:
+1. Retry q6afe_set_lpass_clock() on -EINVAL (0x16) while ADSP settles.
+2. Close routing and ASM stream on q6asm_dai_prepare() format failure.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+diff --git a/sound/soc/qcom/qdsp6/q6afe.c b/sound/soc/qcom/qdsp6/q6afe.c
+index 1234567890ab..abcdef012345 100644
+--- a/sound/soc/qcom/qdsp6/q6afe.c
++++ b/sound/soc/qcom/qdsp6/q6afe.c
+@@ -1110,6 +1110,7 @@
+ {
+ 	struct q6afe *afe = dev_get_drvdata(dev->parent);
+ 	struct afe_clk_set cset = {0,};
++	int ret, tries;
+ 
+ 	cset.clk_set_minor_version = AFE_API_VERSION_CLOCK_SET;
+ 	cset.clk_id = clk_id;
+@@ -1118,9 +1119,35 @@
+ 	cset.clk_root = clk_root;
+ 	cset.enable = !!freq;
+ 
+-	return q6afe_set_param(afe, NULL, &cset, AFE_PARAM_ID_CLOCK_SET,
+-			       AFE_MODULE_CLOCK_SET, sizeof(cset),
+-			       AFE_CLK_TOKEN);
++	/*
++	 * On SDM636/SDM660, the ADSP can reject AFE_PARAM_ID_CLOCK_SET with
++	 * -EINVAL (ADSP error 0x16) while settling right after remoteproc boot.
++	 * Pair each rejected enable with enable=0 so the DSP clock vote does
++	 * not stay latched.
++	 */
++	for (tries = 0; ; tries++) {
++		ret = q6afe_set_param(afe, NULL, &cset, AFE_PARAM_ID_CLOCK_SET,
++				      AFE_MODULE_CLOCK_SET, sizeof(cset),
++				      AFE_CLK_TOKEN);
++		if (ret != -EINVAL)
++			break;
++		if (cset.enable) {
++			struct afe_clk_set off = cset;
++
++			off.enable = 0;
++			q6afe_set_param(afe, NULL, &off, AFE_PARAM_ID_CLOCK_SET,
++					AFE_MODULE_CLOCK_SET, sizeof(off),
++					AFE_CLK_TOKEN);
++		}
++		if (tries >= 40)
++			break;
++		msleep(250);
++	}
++	if (tries)
++		dev_info(dev, "clock 0x%x set after %d retries: %d\n",
++			 clk_id, tries, ret);
++
++	return ret;
+ }
+ EXPORT_SYMBOL_GPL(q6afe_set_lpass_clock);
+ 
+diff --git a/sound/soc/qcom/qdsp6/q6asm-dai.c b/sound/soc/qcom/qdsp6/q6asm-dai.c
+index 1234567890ab..abcdef012345 100644
+--- a/sound/soc/qcom/qdsp6/q6asm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6asm-dai.c
+@@ -292,12 +292,15 @@
+ 			q6asm_read(prtd->audio_client, prtd->stream_id);
+ 
+ 	}
+-	if (ret < 0)
++	if (ret < 0) {
+ 		dev_info(dev, "%s: CMD Format block failed\n", __func__);
+-	else
+-		prtd->state = Q6ASM_STREAM_RUNNING;
+-
+-	return ret;
++		q6routing_stream_close(soc_prtd->dai_link->id,
++				       substream->stream);
++		goto routing_err;
++	}
++	prtd->state = Q6ASM_STREAM_RUNNING;
++
++	return 0;
+ 
+ routing_err:
+ 	q6asm_cmd(prtd->audio_client, prtd->stream_id,  CMD_CLOSE);
+-- 
+2.47.0
