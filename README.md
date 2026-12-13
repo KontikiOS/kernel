@@ -65,6 +65,7 @@ python3 -m unittest discover -s tools/boot -v
 ## Repository Structure
 
 - [`docs/research/mainline-feasibility.md`](docs/research/mainline-feasibility.md) — Linux 6.12 `sdm636.dtsi` vs Note Air 1 (`GlassineOS/linux`) and Kon-Tiki 2 subsystem portability assessment
+- [`docs/research/eink-driver-readiness.md`](docs/research/eink-driver-readiness.md) — offline Linux 6.12 driver assessment; records why no K2-specific E-Ink driver/DTS patch is staged yet
 - [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
