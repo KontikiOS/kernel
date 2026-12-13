@@ -49,9 +49,10 @@ make "${make_args[@]}" Image scripts_dtc
 cmp "$out/$archive" "$out/usr/initramfs_inc_data"
 cp "$out/arch/arm64/boot/Image" "$out/Image"
 gzip -n -9 -c "$out/Image" > "$out/Image.gz"
+dts=${BOARD_DTS:-$tools/sdm636-onyx-kontiki2-review.dts}
 clang -E -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
     -I"$linux/arch/arm64/boot/dts/qcom" -I"$linux/include" \
-    "$tools/sdm636-onyx-kontiki2-review.dts" |
+    "$dts" |
     "$out/scripts/dtc/dtc" -I dts -O dtb -o "$out/board.dtb" -
 python3 "$tools/build_mainline_boot.py" "$stock" "$out/Image.gz" "$out/board.dtb" "$out/boot"
 (cd "$out"; sha256sum .config "$archive" Image Image.gz board.dtb boot/konos-mainline-probe.img > SHA256SUMS)

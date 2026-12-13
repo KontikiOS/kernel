@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// Diagnostic TLMM DTS: tests the SDM636/Note Air 1 BLSP3 TZ reservation <8 4>
+// without global <0 114> masking. Keep review.dts as the recovery control.
+#include "sdm636-onyx-kontiki2-review.dts"
+
+&tlmm {
+	gpio-reserved-ranges = <8 4>;
+};

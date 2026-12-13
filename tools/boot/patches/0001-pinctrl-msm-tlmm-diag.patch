@@ -1,0 +1,254 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] pinctrl: qcom: msm: add opt-in TLMM single-pin MMIO read diagnostic
+
+Add CONFIG_PINCTRL_MSM_TLMM_DIAG (default n, depends on DEBUG_FS) to aid
+localization of TrustZone/XPU-protected TLMM GPIO_CTL registers on Qualcomm
+SDM636/SDM660 boards without altering or faking msm_gpio_get_direction().
+
+When enabled:
+- Populates phys_base[] for tiled pinctrl controllers.
+- Adds module parameter pinctrl_msm.trace_ctl to log GPIO_CTL reads before
+  and after MMIO access.
+- Exposes read-only-to-hardware debugfs controls under
+  /sys/kernel/debug/pinctrl-msm-diag-<dev>/{probe_pin,valid_mask} so an
+  authenticated session running with a wide reservation can test individual
+  GPIO offsets one at a time.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+diff -ruN a/drivers/pinctrl/qcom/Kconfig b/drivers/pinctrl/qcom/Kconfig
+--- a/drivers/pinctrl/qcom/Kconfig	2026-12-13 20:15:35.082874761 +0100
++++ b/drivers/pinctrl/qcom/Kconfig	2026-12-13 20:15:35.082898093 +0100
+@@ -14,6 +14,16 @@
+ 	select IRQ_DOMAIN_HIERARCHY
+ 	select IRQ_FASTEOI_HIERARCHY_HANDLERS
+ 
++config PINCTRL_MSM_TLMM_DIAG
++	bool "Qualcomm TLMM single-pin MMIO read diagnostic"
++	depends on PINCTRL_MSM && DEBUG_FS
++	help
++	  Exposes read-only debugfs hooks and optional probe tracing for
++	  localizing TrustZone/XPU-protected TLMM GPIO_CTL accesses without
++	  altering or faking gpio_chip.get_direction() behavior.
++
++	  Leave disabled for normal production builds.
++
+ source "drivers/pinctrl/qcom/Kconfig.msm"
+ 
+ config PINCTRL_QCOM_SPMI_PMIC
+diff -ruN a/drivers/pinctrl/qcom/pinctrl-msm.c b/drivers/pinctrl/qcom/pinctrl-msm.c
+--- a/drivers/pinctrl/qcom/pinctrl-msm.c	2026-12-13 20:15:35.082918307 +0100
++++ b/drivers/pinctrl/qcom/pinctrl-msm.c	2026-12-13 20:15:35.082940486 +0100
+@@ -4,6 +4,7 @@
+  * Copyright (c) 2013, The Linux Foundation. All rights reserved.
+  */
+ 
++#include <linux/debugfs.h>
+ #include <linux/delay.h>
+ #include <linux/err.h>
+ #include <linux/gpio/driver.h>
+@@ -19,6 +20,7 @@
+ #include <linux/seq_file.h>
+ #include <linux/slab.h>
+ #include <linux/spinlock.h>
++#include <linux/uaccess.h>
+ 
+ #include <linux/pinctrl/machine.h>
+ #include <linux/pinctrl/pinconf-generic.h>
+@@ -80,6 +82,14 @@
+ 	const struct msm_pinctrl_soc_data *soc;
+ 	void __iomem *regs[MAX_NR_TILES];
+ 	u32 phys_base[MAX_NR_TILES];
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++	struct dentry *diag_dir;
++	u32 diag_last_pin;
++	u32 diag_last_phys;
++	u32 diag_last_ctl;
++	u32 diag_last_io;
++	bool diag_has_sample;
++#endif
+ };
+ 
+ #define MSM_ACCESSOR(name) \
+@@ -610,6 +620,12 @@
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++static bool diag_trace_ctl;
++module_param_named(trace_ctl, diag_trace_ctl, bool, 0444);
++MODULE_PARM_DESC(trace_ctl, "Log TLMM GPIO_CTL reads before/after MMIO access");
++#endif
++
+ static int msm_gpio_get_direction(struct gpio_chip *chip, unsigned int offset)
+ {
+ 	struct msm_pinctrl *pctrl = gpiochip_get_data(chip);
+@@ -618,7 +634,18 @@
+ 
+ 	g = &pctrl->soc->groups[offset];
+ 
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++	if (diag_trace_ctl)
++		pr_info("pinctrl-msm diag: read CTL pin=%u tile=%u phys=0x%08x\n",
++			offset, g->tile,
++			pctrl->phys_base[g->tile] + g->ctl_reg);
++#endif
+ 	val = msm_readl_ctl(pctrl, g);
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++	if (diag_trace_ctl)
++		pr_info("pinctrl-msm diag: read CTL pin=%u val=0x%08x\n",
++			offset, val);
++#endif
+ 
+ 	return val & BIT(g->oe_bit) ? GPIO_LINE_DIRECTION_OUT :
+ 				      GPIO_LINE_DIRECTION_IN;
+@@ -1524,6 +1551,123 @@
+ 
+ EXPORT_SYMBOL(msm_pinctrl_dev_pm_ops);
+ 
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++static int msm_diag_probe_pin_show(struct seq_file *s, void *unused)
++{
++	struct msm_pinctrl *pctrl = s->private;
++	const struct msm_pingroup *g;
++	const char *tile_name = "default";
++	u32 func, pull, drv, oe;
++
++	if (!pctrl->diag_has_sample) {
++		seq_puts(s, "none\n");
++		return 0;
++	}
++
++	g = &pctrl->soc->groups[pctrl->diag_last_pin];
++	if (pctrl->soc->tiles && g->tile < pctrl->soc->ntiles)
++		tile_name = pctrl->soc->tiles[g->tile];
++	func = (pctrl->diag_last_ctl >> g->mux_bit) & 0xf;
++	pull = (pctrl->diag_last_ctl >> g->pull_bit) & 0x3;
++	drv = msm_regval_to_drive((pctrl->diag_last_ctl >> g->drv_bit) & 0x7);
++	oe = !!(pctrl->diag_last_ctl & BIT(g->oe_bit));
++
++	seq_printf(s, "pin=%u tile=%s phys_ctl=0x%08x ctl=0x%08x io=0x%08x oe=%u func=%u pull=%u drv=%umA valid=%u\n",
++		   pctrl->diag_last_pin, tile_name, pctrl->diag_last_phys,
++		   pctrl->diag_last_ctl, pctrl->diag_last_io, oe, func, pull, drv,
++		   gpiochip_line_is_valid(&pctrl->chip, pctrl->diag_last_pin) ? 1 : 0);
++	return 0;
++}
++
++static int msm_diag_probe_pin_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, msm_diag_probe_pin_show, inode->i_private);
++}
++
++static ssize_t msm_diag_probe_pin_write(struct file *file,
++					const char __user *buf,
++					size_t count, loff_t *ppos)
++{
++	struct seq_file *s = file->private_data;
++	struct msm_pinctrl *pctrl = s->private;
++	const struct msm_pingroup *g;
++	char kbuf[16];
++	unsigned int pin;
++	u32 phys, ctl, io;
++	int ret;
++
++	if (count == 0 || count >= sizeof(kbuf))
++		return -EINVAL;
++	if (copy_from_user(kbuf, buf, count))
++		return -EFAULT;
++	kbuf[count] = '\0';
++
++	ret = kstrtouint(strim(kbuf), 10, &pin);
++	if (ret || pin >= pctrl->chip.ngpio)
++		return -EINVAL;
++
++	g = &pctrl->soc->groups[pin];
++	phys = pctrl->phys_base[g->tile] + g->ctl_reg;
++
++	/* Read-only diagnostic MMIO access; log before access for crash localization. */
++	pr_info("pinctrl-msm diag: probing pin=%u phys_ctl=0x%08x\n", pin, phys);
++	ctl = msm_readl_ctl(pctrl, g);
++	io = msm_readl_io(pctrl, g);
++	pr_info("pinctrl-msm diag: pin=%u phys_ctl=0x%08x ctl=0x%08x io=0x%08x\n",
++		pin, phys, ctl, io);
++
++	pctrl->diag_last_pin = pin;
++	pctrl->diag_last_phys = phys;
++	pctrl->diag_last_ctl = ctl;
++	pctrl->diag_last_io = io;
++	pctrl->diag_has_sample = true;
++
++	return count;
++}
++
++static const struct file_operations msm_diag_probe_pin_fops = {
++	.owner = THIS_MODULE,
++	.open = msm_diag_probe_pin_open,
++	.read = seq_read,
++	.write = msm_diag_probe_pin_write,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
++static int msm_diag_valid_mask_show(struct seq_file *s, void *unused)
++{
++	struct msm_pinctrl *pctrl = s->private;
++	unsigned int i, valid_cnt = 0;
++
++	for (i = 0; i < pctrl->chip.ngpio; i++) {
++		bool v = gpiochip_line_is_valid(&pctrl->chip, i);
++
++		if (v)
++			valid_cnt++;
++		seq_putc(s, v ? '1' : '0');
++	}
++	seq_printf(s, "\nvalid=%u reserved=%u total=%u\n",
++		   valid_cnt, pctrl->chip.ngpio - valid_cnt, pctrl->chip.ngpio);
++	return 0;
++}
++
++DEFINE_SHOW_ATTRIBUTE(msm_diag_valid_mask);
++
++static void msm_pinctrl_diag_init(struct msm_pinctrl *pctrl)
++{
++	char name[64];
++
++	snprintf(name, sizeof(name), "pinctrl-msm-diag-%s", dev_name(pctrl->dev));
++	pctrl->diag_dir = debugfs_create_dir(name, NULL);
++	debugfs_create_file("probe_pin", 0600, pctrl->diag_dir, pctrl,
++			    &msm_diag_probe_pin_fops);
++	debugfs_create_file("valid_mask", 0400, pctrl->diag_dir, pctrl,
++			    &msm_diag_valid_mask_fops);
++}
++#else
++static inline void msm_pinctrl_diag_init(struct msm_pinctrl *pctrl) {}
++#endif
++
+ int msm_pinctrl_probe(struct platform_device *pdev,
+ 		      const struct msm_pinctrl_soc_data *soc_data)
+ {
+@@ -1552,6 +1696,7 @@
+ 			pctrl->regs[i] = devm_ioremap_resource(&pdev->dev, res);
+ 			if (IS_ERR(pctrl->regs[i]))
+ 				return PTR_ERR(pctrl->regs[i]);
++			pctrl->phys_base[i] = res->start;
+ 		}
+ 	} else {
+ 		pctrl->regs[0] = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
+@@ -1586,6 +1731,7 @@
+ 		return ret;
+ 
+ 	platform_set_drvdata(pdev, pctrl);
++	msm_pinctrl_diag_init(pctrl);
+ 
+ 	dev_dbg(&pdev->dev, "Probed Qualcomm pinctrl driver\n");
+ 
+@@ -1597,6 +1743,9 @@
+ {
+ 	struct msm_pinctrl *pctrl = platform_get_drvdata(pdev);
+ 
++#ifdef CONFIG_PINCTRL_MSM_TLMM_DIAG
++	debugfs_remove_recursive(pctrl->diag_dir);
++#endif
+ 	gpiochip_remove(&pctrl->chip);
+ 
+ 	unregister_restart_handler(&pctrl->restart_nb);
