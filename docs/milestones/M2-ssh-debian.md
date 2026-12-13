@@ -210,6 +210,24 @@ present at exit and reports if the address disappears early. The
 historical HTTP watcher exits and cleans up when it receives a response;
 it does not hold the link for SSH.
 
+On the dedicated `3-3` bench host, the administrator can install the
+passwordless helper once from the account that runs the probes:
+
+```bash
+sudo /bin/bash -p tools/boot/install_ncm_ssh_helper.sh
+```
+
+For each trial, the runner starts `sudo -n /usr/local/bin/kontikios-watch-ncm
+3-3 --fastboot-quirk` with a fresh log and waits for `READY`. This is the
+only command the installed rule delegates. The helper is installed as a
+root-owned copy, not run as root from the writable checkout. It refuses to
+replace existing USB quirks, and clears its temporary, host-wide Fastboot
+VID/PID quirk when the verified NCM interface appears or the 180 s wait
+ends. The link can then be held for up to 40 minutes. The helper never
+runs ADB or Fastboot; the boot runner still verifies stock Android and the
+image and uses only `fastboot boot`. A host reboot clears the runtime USB
+and network state if the helper is killed before cleanup can run.
+
 ```bash
 awk '{print "192.168.249.2",$1,$2}' "$PRIVATE/host.pub" > "$PRIVATE/known_hosts"
 ssh -F /dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \

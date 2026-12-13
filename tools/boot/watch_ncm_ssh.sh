@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 KontikiOS contributors
 
@@ -6,20 +6,35 @@
 set -euo pipefail
 export LC_ALL=C PATH=/usr/bin:/bin
 umask 077
-if [[ $EUID != 0 || $# != 1 || ! $1 =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]]; then
-    echo "Usage: sudo bash $0 READER_USB_PORT" >&2
+if [[ $EUID != 0 || ! ${1:-} =~ ^[0-9]+-[0-9]+(\.[0-9]+)*$ ]] ||
+   ! { (( $# == 1 )) || [[ $# == 2 && $1 == 3-3 && $2 == --fastboot-quirk ]]; }; then
+    echo "Usage: sudo $0 READER_USB_PORT (or: sudo $0 3-3 --fastboot-quirk)" >&2
     exit 2
 fi
 
 port=/sys/bus/usb/devices/$1
 timeout_seconds=600
-deadline=$((SECONDS+timeout_seconds))
+[[ $# == 1 ]] || timeout_seconds=180
 addr=192.168.249.1/30
 added=0
 raised=0
 nm_changed=0
+quirk_changed=0
+quirks=/sys/module/usbcore/parameters/quirks
+quirk=18d1:d00d:k
 same_iface() {
     [[ $(cat "$net/ifindex" 2>/dev/null) == "$ifindex" ]]
+}
+restore_quirk() {
+    (( quirk_changed )) || return 0
+    if [[ $(cat "$quirks") != "$quirk" ]]; then
+        quirk_changed=0
+        echo 'STOP: USB quirks changed; not overwriting' >&2
+        return 1
+    fi
+    printf '\000' > "$quirks" && [[ -z $(cat "$quirks") ]] || return 1
+    quirk_changed=0
+    echo 'RESTORED: Fastboot USB quirk cleared'
 }
 cleanup() {
     local rc=0
@@ -28,13 +43,14 @@ cleanup() {
     if (( nm_changed )) && same_iface; then
         nmcli -w 2 device set "$iface" managed reset || rc=1
     fi
+    restore_quirk || rc=1
     return "$rc"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 check_routes() {
-    ip -j -4 route show table all | python3 -c '
+    ip -j -4 route show table all | python3 -I -c '
 import ipaddress, json, sys
 link = ipaddress.ip_network("192.168.249.0/30")
 for route in json.load(sys.stdin):
@@ -46,6 +62,16 @@ for route in json.load(sys.stdin):
 
 [[ $(cat "$port"/{idVendor,idProduct} 2>/dev/null) == $'18d1\n4ee2' ]]
 check_routes
+if (( $# == 2 )); then
+    exec 9>/run/kontikios-ncm.lock
+    flock -n 9 || { echo 'STOP: another autonomous watcher is active' >&2; exit 1; }
+    before=$(cat "$quirks")
+    [[ -z $before ]] || { echo 'STOP: USB quirks already set; no change' >&2; exit 1; }
+    printf %s "$quirk" > "$quirks"
+    quirk_changed=1
+    [[ $(cat "$quirks") == "$quirk" ]]
+fi
+deadline=$((SECONDS+timeout_seconds))
 echo "READY: waiting for BOOX NCM on port $1"
 shopt -s nullglob
 while (( SECONDS < deadline )); do
@@ -58,6 +84,8 @@ while (( SECONDS < deadline )); do
             driver=$(readlink -f "$net/device/driver")
             [[ ${driver##*/} == cdc_ncm && $iface =~ ^[a-zA-Z0-9_.-]+$ ]]
             ifindex=$(cat "$net/ifindex")
+            restore_quirk
+            (( $# == 1 )) || deadline=$((SECONDS+2400))
             check_routes
             [[ -z $(ip -4 -o addr show dev "$iface") ]] ||
                 { echo 'STOP: gadget interface already has IPv4' >&2; exit 1; }
@@ -89,7 +117,7 @@ while (( SECONDS < deadline )); do
                     echo 'STOP: BOOX NCM address lost while interface is present' >&2
                     exit 1
                 fi
-                if (( ! received )) && curl --noproxy '*' --interface "$iface" \
+                if (( ! received )) && curl -q --noproxy '*' --interface "$iface" \
                     --connect-timeout 1 --max-time 2 --fail --silent http://192.168.249.2:8080/; then
                     echo 'HTTP received'
                     received=1
