@@ -227,6 +227,43 @@ edge delivery and bounce. Do not assign the initial count of one to a
 movement: `msm_gpio_irq_set_type()` also describes and attempts to
 clear a possible interrupt when first enabling raw status.
 
+## hall-2 — repeated device measurement
+
+**`VERIFIED_DEVICE` (2026-12-13):** after Android was verified, the
+same boot image was loaded once at 15:04:31 UTC with the updated,
+separately hashed userspace kit. Debian, NCM, SSH, the GPIO105-only
+mask and the recovery services were checked again. With the cover open,
+the initial raw level was 1.
+
+The first recording captured five alternating edges, starting with
+falling, and IRQ 41 increased from 0 to 5. After stopping the monitor,
+three closed-cover level requests returned 0 at uptimes 128–130 s.
+The second recording captured five alternating edges starting with
+rising, then a confirmed close/open cycle produced falling and rising:
+IRQ 41 increased from 5 to 12 in total. The operator noted that the
+first part of the second recording may have contained five movements
+rather than the seven requested. Three final open-cover level requests
+returned 1 at uptimes 298–301 s.
+
+All 12 recorded edges corresponded to IRQ increments; no extra edges
+were recorded during the observed pauses. This is not a comprehensive
+debounce or missed-edge measurement. Both monitors were deliberately
+terminated after their series (exit 143), not by the ten-minute timeout.
+The final check showed no failed units; the saved kernel log was
+unchanged from before the measurements.
+
+A reboot was requested at 15:09:41 UTC; the SSH command disconnected
+with a system-bus error, so its successful execution is not established.
+Stock Android `Kon_Tiki2 / 1 / 13752` was independently confirmed by
+ADB at 15:10:08 UTC and the temporary USB quirk was absent. The
+private logs and images remain in `artifacts/analysis/m4/`; they
+include sensitive SSH material and must not be published.
+
+**Next, not yet tested:** a separate `SW_LID` implementation and
+device experiment; identification of the unsafe GPIO and a justified
+reservation; a 30-minute soak of the GPIO image. CPU frequency and
+thermal work remains separate. No new hardware trial without approval.
+
 ## Repeat measurement (separate approval required)
 
 **QEMU only:** rechecked the same boot payload with a new, separately
