@@ -115,6 +115,10 @@ test -x /newroot/sbin/init
 "$bb" chmod 0700 /newroot/etc/dropbear /newroot/root/.ssh
 "$bb" chmod 0600 /newroot/etc/dropbear/host_key /newroot/root/.ssh/authorized_keys
 "$bb" mkdir -p /newroot/etc/systemd/system/multi-user.target.wants /newroot/usr/lib
+# CONFIG_BLOCK=n omits ioprio_set. Keep the cleanup timer, not its idle I/O class.
+cleanup_dir=/newroot/etc/systemd/system/systemd-tmpfiles-clean.service.d
+"$bb" mkdir -p "$cleanup_dir"
+printf '[Service]\nIOSchedulingClass=\n' > "$cleanup_dir/ram.conf"
 "$bb" cp /dropbear.service /newroot/etc/systemd/system/konos-ram-ssh.service
 "$bb" cp /fallback.service /newroot/etc/systemd/system/konos-ram-fallback.service
 "$bb" cp /smoke.service /newroot/etc/systemd/system/konos-trixie-smoke.service
@@ -321,6 +325,8 @@ start_vm managed
 wait_ssh managed
 deliver_rootfs
 wait_post_switch_ssh managed
+# Exercise the 15-minute timer's payload before the short QEMU reboot.
+timeout 15s ssh "${opts[@]}" -i "$client" "$remote" 'systemctl start systemd-tmpfiles-clean.service'
 head -c 65536 /dev/urandom > post-switch-upload
 timeout 15s scp "${opts[@]}" -i "$client" post-switch-upload "$remote:/tmp/konos-post-switch"
 timeout 15s scp "${opts[@]}" -i "$client" "$remote:/tmp/konos-post-switch" post-switch-download

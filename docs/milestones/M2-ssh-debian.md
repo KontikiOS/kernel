@@ -482,3 +482,16 @@ error and disconnected (255); the host observed NCM disconnect at
 Its service requests `IOSchedulingClass=idle`, but Linux 6.12 builds
 `block/ioprio.o` only with `CONFIG_BLOCK=y`. The RAM-only kernel instead
 has the `ioprio_set` stub (`ENOSYS`).
+
+### Trixie r5: keep tmpfiles cleanup on a blockless kernel
+
+The SSH handoff writes a service drop-in to the tmpfs root before
+`switch_root`. An empty `IOSchedulingClass=` clears only the unsupported
+I/O scheduling request. The vendor unit, timer, pinned Debian tar and
+kernel configuration stay unchanged.
+
+**QEMU only:** Explicitly starting `systemd-tmpfiles-clean.service`
+over SSH reproduced the failure on the old handoff (r14). With the
+drop-in (r15), the same command succeeded, as did post-switch SFTP,
+managed reset and the independent fallback test. The regression test
+starts the service directly rather than waiting for its 15-minute timer.
