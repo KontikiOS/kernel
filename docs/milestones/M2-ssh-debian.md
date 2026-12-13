@@ -495,3 +495,36 @@ over SSH reproduced the failure on the old handoff (r14). With the
 drop-in (r15), the same command succeeded, as did post-switch SFTP,
 managed reset and the independent fallback test. The regression test
 starts the service directly rather than waiting for its 15-minute timer.
+
+The r5 device image was 4,689,920 bytes, SHA-256
+`98d9deb51e6a505decfb03986a13f57f1d339f2b64bc2c6de7c98deb6e1e6507`.
+The DTB and expanded config compared byte-for-byte with r4. Headless
+QEMU booted the exact embedded-initramfs `Image` with no external initrd.
+The cleanup timer was active and manually starting its service returned
+`Result=success`, `ExecMainStatus=0`. QEMU reset after the reboot request.
+
+**`VERIFIED_DEVICE`:** At 13:46:29 UTC on 2026-12-13, after the stock
+ADB, product and unlock checks, Sending and Booting both returned OKAY.
+The first SSH banner timed out; a new connection to the same NCM boot
+succeeded at uptime 11.29 s with the 300-second watchdog running.
+The digest check completed at 37.05 s and the handoff began at 47.65 s.
+Debian 13.8 showed systemd as PID 1, all eight CPUs, tmpfs root, cgroup2,
+active udev, SSH, fallback and cleanup timer, the RAM drop-in, and no
+failed units at the initial check. `MemAvailable` was 2,454,544 kB at
+50.62 s. A 65,536-byte post-switch SFTP round trip matched. The live
+DT still reserved all 114 lines.
+
+**`VERIFIED_DEVICE` — 30-minute pass:** A single SSH connection returned
+31 samples from uptime 56.16 to 1860.95 s (1804.79 s elapsed, exit 0).
+Each check found systemd as PID 1, CPUs `0-7` online, carrier on `usb0`,
+active udev, SSH, fallback and cleanup timer, and no failed units.
+Minimum sampled `MemAvailable` was 2,478,604 kB. The journal confirmed
+that the timer ran cleanup successfully without manual intervention.
+The `qcom-rpmpd` error, missing console and `autofs4` warning remained.
+This tests an idle connected session, not suspend or sustained CPU load.
+
+After the managed reboot request, SSH reported the same bus error as
+r4 and disconnected (255). The host observed NCM disconnect at 14:17:32
+UTC and verified stock `Kon_Tiki2 / 1 / 13752` over ADB at 14:17:58 UTC
+without Power recovery. The [GPIO105 probe](M2-evidence.md#gpio105-only-ram-probe)
+was a separate boot, not part of this soak.

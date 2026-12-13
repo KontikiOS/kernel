@@ -517,7 +517,8 @@ An offline-only DTB comparison against the Trixie r3 control changed only
 `gpio-reserved-ranges` to `<0 105>, <106 8>`. Decoding the compiled ranges
 left exactly line 105 eligible for the registration-time direction read
 in `gpiolib.c`. This does not request the line, set a pull, or enable an
-input driver. **`UNKNOWN`:** whether that read is safe on the reader.
+input driver. The [later single-line trial](#gpio105-only-ram-probe)
+tested boot with that mask, not the input signal.
 Keep the boot default at `<0 114>`; do not combine this experiment with
 transport or Debian changes.
 
@@ -552,6 +553,32 @@ fast return relative to the original `predev`.
 reached PSCI. Early board probes still made no direction reads.
 On the reader, the port briefly disappeared at +26.21 s and returned
 at +26.71 s before verified stock ADB.
+
+### GPIO105-only RAM probe
+
+The [Trixie r5](M2-ssh-debian.md#trixie-r5-keep-tmpfiles-cleanup-on-a-blockless-kernel)
+control and probe used identical kernel and embedded initramfs bytes.
+The decoded board DTBs differed only at `/soc@0/pinctrl@3100000`:
+`gpio-reserved-ranges = <0 105>, <106 8>` instead of `<0 114>`.
+Probe DTB SHA-256 `08d621623523777893d9ca5f3dd507946106ddff2f011ddbb11c1ca2ee87d720`;
+boot image SHA-256 `7d8b9e8fcaf6d99c69f98f8bd96dfda7e8d98a77573a2650686b43e875fa7152`.
+**QEMU only:** the kernel recovered from the probe payload passed the
+headless SSH, Debian handoff, cleanup and reset checks on `virt`. This
+does not exercise the board DTB or emulate TLMM.
+
+**`VERIFIED_DEVICE`, 2026-12-13 UTC:** After checking stock ADB,
+product and unlock state, `fastboot boot` returned OKAY for Sending and
+Booting at 14:18:37. SSH over NCM worked at uptime 3.91 s. The live
+DT property matched the four expected cells byte-for-byte, the driver
+was `sdm660-pinctrl`, CPUs `0-7` were online and the 300-second watchdog
+was running. The test stopped in initramfs. After the SSH reboot marker
+at 14:18:56, NCM disconnected that second. The client timed out (124),
+but ADB verified stock `Kon_Tiki2 / 1 / 13752` at 14:19:22 without Power.
+
+**`INFERRED`:** registration tolerated the GPIO105 direction read on
+this boot. The register access was not traced. **`UNKNOWN`:** pin
+level, polarity, cover events and safety of other offsets. No GPIO was
+requested or driven. Keep the fully masked DTS as the control.
 
 ### All initcalls with the TLMM mask
 
