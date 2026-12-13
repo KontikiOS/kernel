@@ -193,7 +193,7 @@ the link went away; the USB transition and stock ADB confirmed return.
 The unchanged image and successful controlled repeat support a host
 network-management explanation for the earlier SSH timeout; neither
 run measured exactly when the static address was removed in the failure.
-No on-device Debian, CPU-frequency or 30-minute test has passed yet.
+This SSH-only run did not test Debian, CPU frequencies or 30-minute stability.
 
 ### Hardware checklist
 
@@ -264,9 +264,8 @@ with `sh[PID]:`; the corrected check passed on a new run.
 
 The test uses an external initramfs **only in QEMU**. The stock ABL
 passes `skip_initramfs`; this result does not authorize loading an
-external Debian rootfs on the reader. A reader-specific handoff and
-its load bounds still need verification. No 30-minute stability or
-CPU-frequency measurements on hardware have been made.
+external Debian rootfs on the reader. The later r4 trial instead
+delivered Debian over the network after boot.
 
 ### QEMU-only tmpfs `switch_root` handoff
 
@@ -305,9 +304,8 @@ For this ad-hoc `trixie-virt` build, the fresh kernel is
 UTS-namespace config fixes. The normal `build_ram_kernel.sh` output copies
 its freshly built image to the top level.
 
-This proves only the QEMU handoff and integrity guard. Debian has not
-booted on the reader; USB NCM delivery, physical memory headroom,
-CPU frequencies and 30-minute stability remain unverified.
+This proves only the QEMU handoff and integrity guard, not USB NCM
+delivery, physical memory headroom, CPU frequencies or stability.
 
 ### QEMU-only SSH delivery and post-switch access
 
@@ -416,3 +414,57 @@ Power recovery the host briefly saw `05c6:900e`, then Android USB.
 At 13:19:27 UTC ADB verified stock `Kon_Tiki2 / 1 / 13752`. This is not
 a Linux or NCM test result. Do not resend r3. r1 transferred at the same
 size, so this does not establish a hard size limit.
+
+### Trixie r4: Debian on the reader
+
+The r4 transport change uses the [compact SSH encoding](#smaller-ssh-image-and-physical-result)
+for the embedded initramfs. The uncompressed `newc` archive compared
+byte-for-byte with r3. Only the archive path and XZ decompression options
+differ in the expanded kernel config. The DTB is identical, and the Debian
+tar and its digest still travel over SFTP, not in the boot image.
+The image shrank to 4,694,016 bytes, SHA-256
+`a2a29da49e277d0118243f6cdc8a1b3a8d5a44e9fd28d57604ffc9770d0d7b11`.
+**QEMU only:** the exact r4 `Image` with no external initrd passed
+headless eight-CPU SSH delivery, systemd handoff and reset.
+
+**`VERIFIED_DEVICE`:** On 2026-12-13 at 13:24:28 UTC, following stock
+ADB, product and unlock checks, `fastboot boot` returned OKAY for both
+Sending and Booting. Key-authenticated SSH worked at uptime 3.18 s.
+`/proc/consoles` was empty and opening `/dev/console` failed. The
+300-second watchdog was running. The kernel recorded the digest check
+at 24.98 s and `switch_root` at 35.62 s. This confirms the headless
+condition on the reader, not the exact execution trace of r1.
+
+Post-switch SSH showed Debian 13.8, Linux 6.12.0, systemd 257.13 as
+PID 1, active udev, SSH and fallback services, no failed units,
+`usb0` at `192.168.249.2/30` on `a800000.usb`, and all eight CPUs
+present and online. `/` was tmpfs, `/proc` proc, `/sys` sysfs, `/dev`
+devtmpfs and `/sys/fs/cgroup` cgroup2 with `cpu memory pids`.
+At uptime 37.82 s memory was 2,756,176 kB total and 2,431,804 kB
+available. A 65,536-byte post-switch SFTP round trip matched exactly.
+The live `sdm660-pinctrl` driver was bound at `3100000.pinctrl`;
+the live DT still reserved all 114 lines. No individual GPIO was tested.
+
+**Power and clocks:** No cpufreq policy directory was present. The kernel
+reported `Failed to add OPP table for index 0` and `qcom-rpmpd` error
+`-95`. **`VERIFIED_SOURCE`:** r4 lacks `CONFIG_PM_OPP`. Linux 6.12
+`drivers/pmdomain/core.c` calls `dev_pm_opp_of_add_table_indexed()`,
+whose stub in `include/linux/pm_opp.h` returns `-EOPNOTSUPP`. An offline
+`olddefconfig` with `CPU_FREQ` and `CPUFREQ_DT` selected `PM_OPP`, but
+none of the eight CPU nodes in the built DTB has `clocks` or an OPP
+reference. This is not a tested power-domain fix or a frequency reading.
+
+**`VERIFIED_DEVICE` — incomplete soak:** One SSH session recorded 14
+successful samples from uptime 83.57 to 865.18 s (781.61 s apart).
+Minimum sampled `MemAvailable` was 2,482,972 kB. The next check stopped
+on a failed unit: `systemd-tmpfiles-clean.service` exited `211/IOPRIO`
+before executing cleanup. A fresh SSH connection still retrieved the
+journal. After `systemctl reboot --no-block` the client reported a bus
+error and disconnected (255); the host observed NCM disconnect at
+13:39:56 UTC and verified stock `Kon_Tiki2 / 1 / 13752` over ADB at
+13:40:21 UTC without Power recovery. This was **not** a 30-minute pass.
+
+**`VERIFIED_SOURCE`:** The pinned Debian timer uses `OnBootSec=15min`.
+Its service requests `IOSchedulingClass=idle`, but Linux 6.12 builds
+`block/ioprio.o` only with `CONFIG_BLOCK=y`. The RAM-only kernel instead
+has the `ioprio_set` stub (`ENOSYS`).

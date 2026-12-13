@@ -1,7 +1,7 @@
 # KontikiOS — `kernel`
 
 > [!WARNING]
-> **Experimental & under active development.** Linux 6.12 runs from RAM on the **ONYX BOOX Kon-Tiki 2** and reaches `/init` with USB NCM. A native Debian rootfs, E-Ink, Wi-Fi/Bluetooth and suspend are not yet verified.
+> **Experimental & under active development.** The **ONYX BOOX Kon-Tiki 2** has booted Linux 6.12 and [Debian 13 with systemd in RAM](docs/milestones/M2-ssh-debian.md#trixie-r4-debian-on-the-reader) over USB NCM. E-Ink, Wi-Fi/Bluetooth and suspend are not yet verified.
 
 ---
 
@@ -41,6 +41,7 @@
 | After initcall levels 0–3 only | **Confirmed** (8 traces, 57 targets checked) | **Stop** (`presubsys`, `05c6:900e` at `89.88 s`) |
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Confirmed** (`maskinit`, HTTP marker, Android in `126.66 s`) |
 | USB NCM (`1d6b:0104`) | SDM636 USB controller not emulated | **Confirmed** (HTTP at `192.168.249.2:8080`) |
+| Debian 13 tmpfs root, systemd PID 1, SSH/SFTP | **Confirmed** (virtio) | **Confirmed** (r4, USB NCM, CPUs `0-7`) |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
 
