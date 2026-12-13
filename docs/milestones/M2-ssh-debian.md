@@ -306,5 +306,113 @@ UTS-namespace config fixes. The normal `build_ram_kernel.sh` output copies
 its freshly built image to the top level.
 
 This proves only the QEMU handoff and integrity guard. Debian has not
-booted on the reader; NCM delivery, post-switch SSH, physical memory
-headroom, CPU frequencies and 30-minute stability remain unverified.
+booted on the reader; USB NCM delivery, physical memory headroom,
+CPU frequencies and 30-minute stability remain unverified.
+
+### QEMU-only SSH delivery and post-switch access
+
+The Trixie kernel profile enables virtio-mmio networking for this QEMU
+test. `tools/boot/test_trixie_ssh_qemu.sh` boots the existing key-only SSH
+initramfs over a QEMU user-network port forward, uploads the pinned rootfs
+tar and digest over SFTP, and switches to a 384 MiB tmpfs root. It copies
+the SSH runtime and its keys into that temporary root, then checks systemd
+as PID 1, udev, cgroup2 memory, online CPUs, memory, journals and failed
+units over a new key-authenticated SSH session. It also checks SFTP after
+the handoff, a managed `systemctl reboot`, and a separate timed fallback
+reboot (the QEMU-only fallback delay is 45 seconds). This uses virtio,
+not the reader's USB NCM gadget; it does not change the hardware watchdog.
+The same initramfs selects the existing configfs NCM gadget setup when no
+`eth0` is present; `BUILD_ONLY=1` emits it without launching QEMU.
+
+```bash
+MAKEFLAGS=-j8 bash tools/boot/build_ram_kernel.sh \
+  "$PATCHED_LINUX" "$STOCK_BOOT" "$PRIVATE/empty.cpio.gz" \
+  "$PRIVATE/trixie-ssh-qemu" tools/boot/trixie-ram.config
+QEMU="$QEMU_LOCAL/usr/bin/qemu-system-aarch64" \
+LD_LIBRARY_PATH="$QEMU_LOCAL/usr/lib" \
+  tools/boot/test_trixie_ssh_qemu.sh \
+  "$PRIVATE/trixie-ssh-qemu/Image" "$PRIVATE/trixie-arm64.tar" \
+  "$PRIVATE/ssh.cpio.gz" "$PRIVATE/client" "$PRIVATE/host.pub" 2222 \
+  "$PRIVATE/trixie-ssh-qemu-test"
+```
+
+The generated initramfs contains the SSH host private key, so keep its
+output directory private and gitignored. This QEMU test is a prerequisite
+for, not evidence of, physical NCM delivery or a Debian boot on the reader.
+
+**QEMU only:** With QEMU 11.1.4, Linux 6.12, four virtual CPUs and 768 MiB,
+both test boots passed. The rootfs arrived over key-authenticated SFTP,
+its digest verified, and Debian systemd 257.13 started as PID 1 with
+glibc `2.41`, active udev, cgroup2 memory and CPUs `0-3`. The managed boot
+reported `MemTotal`/`MemAvailable` of `763900`/`502968 kB`; the fallback
+boot reported `763900`/`493196 kB`. A 65,536-byte SFTP upload/download
+after `switch_root` matched exactly. The managed `systemctl reboot` and
+the 45-second fallback both reset QEMU. The smoke check found no failed
+units; the existing nonfatal `autofs4` warning remains.
+
+The original four-CPU test used kernel Image SHA-256
+`0c98f74ce86c1f73870f59dd49ef8f1863aed5054c37bc3e54830e5b6dd649c6`;
+the generated initramfs SHA-256 is
+`9712616dab0438227901d7a2b1f2664e9cddaf5a59569abcbe9fdba3f0526ecb`.
+The initramfs explicitly stops the initramfs Dropbear before handoff:
+BusyBox `switch_root` left the old listener on port 22, blocking the
+systemd-managed post-handoff server until that process was stopped.
+
+The QEMU harness also creates `/dev/null` before starting its background
+watchdog: its generated CPIO omits device nodes, and BusyBox `ash` needs
+`/dev/null` for background-job redirection. Without it, the watchdog exited
+before the `switch_root` handoff. The full managed and fallback test passed
+again after the fix; this remains a QEMU-only result.
+
+### Headless NCM failure and regression test
+
+**`VERIFIED_DEVICE` (transport only):** On 2026-12-13 at 12:10:53 UTC,
+both Fastboot stages returned OKAY for Trixie r1 (boot SHA-256
+`7b84861061e580f28712811710b3b1c09ab6c10e3523dfb0d3fdc5ae3681bfd8`).
+The host saw Android USB again after 25 seconds, with no intervening NCM
+enumeration. The observer timed out; stock ADB was verified after return.
+This was too early for the configured 300-second timeout. Do not retry
+r1 or the unbooted r2: neither provides `/dev/null` for the watchdog,
+and both treat an unavailable console as fatal.
+
+**QEMU only:** With `console=` and no virtio NIC, a separate Linux 6.12
+test kernel with `CONFIG_USB=y` and `CONFIG_USB_DUMMY_HCD=y` ran the r1
+setup. A trace sent directly to `ttyAMA0` showed `dummy_udc.0` bound and
+`usb0` at `192.168.249.2`. The first progress write after starting SSH
+failed with `can't create /dev/console: No such device`. Under `set -e`
+the EXIT trap immediately rebooted. This also reproduced with virtio.
+**`INFERRED`:** the reader has no PL011 console and the probe has no MSM
+console driver. This failure explains the early return without needing
+a GPIO or DWC3 change; there is no r1 guest trace from the reader.
+
+Progress now goes to `/dev/kmsg` on a best-effort basis, independently
+of the rootfs checksum check. The headless dummy-UDC check then saw
+product `0104` on the virtual bus, a TCP listener at `192.168.249.2:22`
+and the live watchdog. This does not emulate the physical PHY.
+The full r13 test passed with eight CPUs and no console for managed
+reboot, and four CPUs with a serial console for fallback. The managed
+case checks that opening `/dev/console` fails and reads the stage markers
+over SSH. Both cases check the exact CPU set outside the shared smoke
+script. QEMU r13 initramfs SHA-256:
+`24e70bdd9e38fa979abc0993112fab1978eaac833d42fe842e471fd10f017d4e`.
+
+### Trixie r3: interrupted Fastboot transfer
+
+The r3 kernel configuration and board DTB matched r1 byte-for-byte,
+including the full TLMM reservation. The embedded initramfs retained
+the 300-second watchdog and 2400-second systemd fallback. The actual
+r3 Image booted without an external initrd on headless QEMU `virt`:
+SSH showed CPUs `0-7`, both network markers and a live `sleep 300`.
+The SSH reboot command reset QEMU.
+
+**`VERIFIED_DEVICE` (transport only):** At 13:14:49 UTC on 2026-12-13,
+after stock ADB, product and unlock checks, the 5,783,552-byte r3 image
+(`040baf02a2255096cd33d8f3ef26f6a1f95e6553b5f5878fbf2dc6a6ae98456a`)
+failed during `Sending` with `reap_urb(1) failed: urb returned error:
+Protocol error`. No `Booting` stage occurred. The same port enumerated
+Fastboot again within a second. Recovery reboot commands timed out,
+including after the watcher restored the host USB quirk. During manual
+Power recovery the host briefly saw `05c6:900e`, then Android USB.
+At 13:19:27 UTC ADB verified stock `Kon_Tiki2 / 1 / 13752`. This is not
+a Linux or NCM test result. Do not resend r3. r1 transferred at the same
+size, so this does not establish a hard size limit.

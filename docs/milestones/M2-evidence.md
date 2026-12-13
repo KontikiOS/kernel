@@ -506,6 +506,21 @@ board runs retained six successful callbacks and 76 distinct nodes
 with zero direction reads. The mask is a headless diagnostic, not a
 claim that all 114 lines are inaccessible or should stay reserved.
 
+**`VERIFIED_SOURCE` (offline follow-up):** The stock boot DT's enabled
+`onyx_hall` node uses TLMM offset 105 (`irq-gpio = <0xa1 0x69 0>`),
+and both of its pin states name `gpio105`. The `volume_up` GPIO instead
+references a different controller (`0x190`). Linux 6.12 `pinctrl-sdm660.c`
+places GPIO105 in the south tile. The related Xperia Nile and Xiaomi
+Lavender trees reserve 8–11, but that is not a BOOX access map.
+
+An offline-only DTB comparison against the Trixie r3 control changed only
+`gpio-reserved-ranges` to `<0 105>, <106 8>`. Decoding the compiled ranges
+left exactly line 105 eligible for the registration-time direction read
+in `gpiolib.c`. This does not request the line, set a pull, or enable an
+input driver. **`UNKNOWN`:** whether that read is safe on the reader.
+Keep the boot default at `<0 114>`; do not combine this experiment with
+transport or Debian changes.
+
 **`VERIFIED_DEVICE`, 2026-12-12 UTC:** same pre/post ADB and Fastboot
 checks as `deferpin`, exit 0, no Power.
 
