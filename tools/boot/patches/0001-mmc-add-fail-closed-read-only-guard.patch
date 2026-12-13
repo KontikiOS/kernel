@@ -1,0 +1,239 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] mmc: add fail-closed read-only guard for bring-up
+
+Add CONFIG_MMC_RO_GUARD and mmc_core.ro_guard (default enabled via
+CONFIG_MMC_RO_GUARD_DEFAULT) to enforce fail-closed read-only access
+across MMC/eMMC block devices and passthrough paths during bring-up:
+
+- Force md->read_only and GD_READ_ONLY on all MMC block devices.
+- Reject BLKROSET(0), force_ro=0, write opens, and boot_wp sysfs writes.
+- Disable discard/secure-erase/write-zeroes queue limits and write cache/FUA.
+- Reject MMC_IOC_CMD, MMC_IOC_MULTI_CMD, and RPMB ioctl/frame routing.
+- Skip optional EXT_CSD_HPI_MGMT and EXT_CSD_CACHE_CTRL writes at card init.
+- Reject any non-READ request at mmc_blk_mq_issue_rq() as defense in depth.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+--- a/drivers/mmc/core/Kconfig
++++ b/drivers/mmc/core/Kconfig
+@@ -64,6 +64,24 @@
+ 
+ 	  If unsure, say 8 here.
+ 
++config MMC_RO_GUARD
++	bool "Fail-closed read-only guard for MMC/eMMC bring-up"
++	depends on MMC
++	help
++	  Adds a strict read-only guard controlled by mmc_core.ro_guard
++	  that forces MMC block devices read-only, disables discard/trim/
++	  secure-erase/write-zeroes, rejects BLKROSET(0), force_ro=0,
++	  write opens, and MMC_IOC_CMD/MMC_IOC_MULTI_CMD/RPMB ioctls,
++	  and skips optional EXT_CSD cache/HPI writes during card init.
++
++config MMC_RO_GUARD_DEFAULT
++	bool "Enable MMC read-only guard by default at boot"
++	depends on MMC_RO_GUARD
++	default y
++	help
++	  Sets the default value of mmc_core.ro_guard to 1 unless overridden
++	  on the kernel command line with mmc_core.ro_guard=0.
++
+ config SDIO_UART
+ 	tristate "SDIO UART/GPS class support"
+ 	depends on TTY
+--- a/drivers/mmc/core/core.h
++++ b/drivers/mmc/core/core.h
+@@ -84,6 +84,18 @@
+ 
+ /* Module parameters */
+ extern bool use_spi_crc;
++#ifdef CONFIG_MMC_RO_GUARD
++extern bool mmc_ro_guard;
++static inline bool mmc_ro_guard_active(void)
++{
++	return READ_ONCE(mmc_ro_guard);
++}
++#else
++static inline bool mmc_ro_guard_active(void)
++{
++	return false;
++}
++#endif
+ 
+ /* Debugfs information for hosts and cards */
+ #ifdef CONFIG_DEBUG_FS
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -61,6 +61,13 @@
+ bool use_spi_crc = 1;
+ module_param(use_spi_crc, bool, 0);
+ 
++#ifdef CONFIG_MMC_RO_GUARD
++bool mmc_ro_guard = IS_ENABLED(CONFIG_MMC_RO_GUARD_DEFAULT);
++module_param_named(ro_guard, mmc_ro_guard, bool, 0444);
++MODULE_PARM_DESC(ro_guard, "Enforce fail-closed read-only MMC/eMMC guard");
++EXPORT_SYMBOL_GPL(mmc_ro_guard);
++#endif
++
+ static int mmc_schedule_delayed_work(struct delayed_work *work,
+ 				     unsigned long delay)
+ {
+--- a/drivers/mmc/core/mmc.c
++++ b/drivers/mmc/core/mmc.c
+@@ -1841,9 +1841,9 @@
+ 	mmc_select_powerclass(card);
+ 
+ 	/*
+-	 * Enable HPI feature (if supported)
++	 * Enable HPI feature (if supported), unless read-only guard is active.
+ 	 */
+-	if (card->ext_csd.hpi) {
++	if (card->ext_csd.hpi && !mmc_ro_guard_active()) {
+ 		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
+ 				EXT_CSD_HPI_MGMT, 1,
+ 				card->ext_csd.generic_cmd6_time);
+@@ -1864,8 +1864,9 @@
+ 	 * reported to need ~800 ms timeout, while enabling the cache after
+ 	 * sudden power failure tests. Let's extend the timeout to a minimum of
+ 	 * DEFAULT_CACHE_EN_TIMEOUT_MS and do it for all cards.
++	 * Skip enabling the volatile write cache when read-only guard is active.
+ 	 */
+-	if (card->ext_csd.cache_size > 0) {
++	if (card->ext_csd.cache_size > 0 && !mmc_ro_guard_active()) {
+ 		unsigned int timeout_ms = MIN_CACHE_EN_TIMEOUT_MS;
+ 
+ 		timeout_ms = max(card->ext_csd.generic_cmd6_time, timeout_ms);
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -352,7 +352,7 @@
+ 	};
+ 	struct gendisk *disk;
+ 
+-	if (mmc_can_erase(card))
++	if (mmc_can_erase(card) && !mmc_ro_guard_active())
+ 		mmc_queue_setup_discard(card, &lim);
+ 
+ 	lim.max_hw_sectors = min(host->max_blk_count, host->max_req_size / 512);
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -296,6 +296,9 @@
+ 	struct request *req;
+ 	unsigned long set;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	if (kstrtoul(buf, 0, &set))
+ 		return -EINVAL;
+ 
+@@ -361,6 +364,11 @@
+ 		goto out;
+ 	}
+ 
++	if (mmc_ro_guard_active() && !set) {
++		ret = -EROFS;
++		goto out;
++	}
++
+ 	set_disk_ro(dev_to_disk(dev), set || md->read_only);
+ 	ret = count;
+ out:
+@@ -711,6 +719,9 @@
+ 	int err = 0, ioc_err = 0;
+ 	struct request *req;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	idata = mmc_blk_ioctl_copy_from_user(ic_ptr);
+ 	if (IS_ERR(idata))
+ 		return PTR_ERR(idata);
+@@ -763,6 +774,9 @@
+ 	unsigned int i, n;
+ 	struct request *req;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	if (copy_from_user(&num_of_cmds, &user->num_of_cmds,
+ 			   sizeof(num_of_cmds)))
+ 		return -EFAULT;
+@@ -905,10 +919,18 @@
+ 	return ret;
+ }
+ 
++static int mmc_blk_set_read_only(struct block_device *bdev, bool ro)
++{
++	if (mmc_ro_guard_active() && !ro)
++		return -EPERM;
++	return 0;
++}
++
+ static const struct block_device_operations mmc_bdops = {
+ 	.open			= mmc_blk_open,
+ 	.release		= mmc_blk_release,
+ 	.getgeo			= mmc_blk_getgeo,
++	.set_read_only		= mmc_blk_set_read_only,
+ 	.owner			= THIS_MODULE,
+ 	.ioctl			= mmc_blk_ioctl,
+ #ifdef CONFIG_COMPAT
+@@ -2432,6 +2454,13 @@
+ 	struct mmc_host *host = card->host;
+ 	int ret;
+ 
++	if (mmc_ro_guard_active() && req_op(req) != REQ_OP_READ) {
++		pr_warn_ratelimited("%s: ro_guard blocked op %d\n",
++				    md->disk->disk_name, req_op(req));
++		blk_mq_end_request(req, BLK_STS_IOERR);
++		return MMC_REQ_FINISHED;
++	}
++
+ 	ret = mmc_blk_part_switch(card, md->part_type);
+ 	if (ret)
+ 		return MMC_REQ_FAILED_TO_START;
+@@ -2539,10 +2568,12 @@
+ 	md->area_type = area_type;
+ 
+ 	/*
+-	 * Set the read-only status based on the supported commands
+-	 * and the write protect switch.
++	 * Set the read-only status based on the supported commands,
++	 * the write protect switch, or the fail-closed read-only guard.
+ 	 */
+-	md->read_only = mmc_blk_readonly(card);
++	md->read_only = mmc_blk_readonly(card) || mmc_ro_guard_active();
++	if (mmc_ro_guard_active())
++		pr_info_once("mmcblk: fail-closed read-only guard enabled\n");
+ 
+ 	if (mmc_host_cmd23(card->host)) {
+ 		if ((mmc_card_mmc(card) &&
+@@ -2561,6 +2592,9 @@
+ 		features |= BLK_FEAT_WRITE_CACHE;
+ 	}
+ 
++	if (mmc_ro_guard_active())
++		features &= ~(BLK_FEAT_WRITE_CACHE | BLK_FEAT_FUA);
++
+ 	md->disk = mmc_init_queue(&md->queue, card, features);
+ 	if (IS_ERR(md->disk)) {
+ 		ret = PTR_ERR(md->disk);
+@@ -2682,6 +2716,9 @@
+ 	struct mmc_rpmb_data *rpmb = filp->private_data;
+ 	int ret;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	switch (cmd) {
+ 	case MMC_IOC_CMD:
+ 		ret = mmc_blk_ioctl_cmd(rpmb->md,
+@@ -2814,6 +2851,9 @@
+ 	bool write;
+ 	int ret;
+ 
++	if (mmc_ro_guard_active())
++		return -EPERM;
++
+ 	if (IS_ERR(md->queue.card))
+ 		return PTR_ERR(md->queue.card);
+ 
