@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Sun, 13 Dec 2026 15:15:00 +0100
+Subject: [PATCH 2/3] arm64: dts: qcom: sdm630: add WCN3990 wifi@18800000 node
+
+Linux 6.12.0's sdm630.dtsi defines wlan_msa_mem@85700000 and anoc2_smmu
+but omits the WCN3990 SNOC wifi@18800000 node. Add the disabled base
+wifi@18800000 node matching SDM630/SDM636 hardware resources (MMIO
+0x18800000, 12 CE GIC SPI interrupts 413..418 and 420..425, anoc2_smmu
+SIDs 0x1a00/0x1a01, RPM_SMD_RF_CLK1_PIN, and wlan_msa_mem).
+
+Cross-verified against Kon-Tiki 2 stock DTB qcom,icnss@18800000.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+ arch/arm64/boot/dts/qcom/sdm630.dtsi | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm630.dtsi b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+index 1234567890ab..abcdef012345 100644
+--- a/arch/arm64/boot/dts/qcom/sdm630.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+@@ -2415,6 +2415,33 @@
+ 			redistributor-stride = <0x0 0x20000>;
+ 			interrupts = <GIC_PPI 9 IRQ_TYPE_LEVEL_HIGH>;
+ 		};
++
++		wifi: wifi@18800000 {
++			compatible = "qcom,wcn3990-wifi";
++			reg = <0x18800000 0x800000>;
++			reg-names = "membase";
++			memory-region = <&wlan_msa_mem>;
++			clocks = <&rpmcc RPM_SMD_RF_CLK1_PIN>;
++			clock-names = "cxo_ref_clk_pin";
++			interrupts =
++				<GIC_SPI 413 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 414 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 415 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 416 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 417 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 418 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 420 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 421 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 422 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 423 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 424 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 425 IRQ_TYPE_LEVEL_HIGH>;
++			iommus = <&anoc2_smmu 0x1a00>,
++				 <&anoc2_smmu 0x1a01>;
++			qcom,snoc-host-cap-8bit-quirk;
++			qcom,no-msa-ready-indicator;
++			status = "disabled";
++		};
+ 	};
+ 
+ 	sound: sound {
+-- 
+2.47.0
