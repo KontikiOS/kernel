@@ -80,6 +80,24 @@ class TestGpioLidArtifacts(unittest.TestCase):
         for script in (BOOT_DIR / "tlmm-diag.sh", BOOT_DIR / "lid-diag.sh"):
             res = subprocess.run(["sh", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
+        for script in (BOOT_DIR / "watch_ncm_ssh.sh", BOOT_DIR / "ssh_reboot_android.sh"):
+            res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_watcher_reattach_and_reboot_helper(self):
+        watcher = (BOOT_DIR / "watch_ncm_ssh.sh").read_text()
+        self.assertIn("$'18d1\\n4ee2') need_fastboot_quirk=1 ;;", watcher)
+        self.assertIn("$'1d6b\\n0104') need_fastboot_quirk=0 ;;", watcher)
+        self.assertIn("reattaching without fastboot quirk", watcher)
+        self.assertIn('check_routes "$iface"', watcher)
+
+        reboot_sh = BOOT_DIR / "ssh_reboot_android.sh"
+        reboot_txt = reboot_sh.read_text()
+        self.assertIn("sync && systemctl reboot --no-block", reboot_txt)
+        self.assertIn("device stayed in 1d6b:0104", reboot_txt)
+        res = subprocess.run([str(reboot_sh)], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("usage:", res.stderr)
 
     def test_compile_and_smoke_lid_probe_if_present(self):
         clang = LLVM_BIN / "clang"

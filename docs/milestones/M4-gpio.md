@@ -379,17 +379,15 @@ and built both new targets cleanly with `LLVM=1` (`clang 23.1.5`):
 | `tlmm-diag` | `sdm636-onyx-kontiki2-tlmm-diag.dts` (`<8 4>`) | `trixie-ram.config`, `tlmm-diag.config` | `8b528eceb21703f50f4ac373718db5cf67a49a826c1845ab8b366efd488d22e6` | `2c004bc4cde3e99c4d6e18a5cbf5652c5961d1d82165e1263a58d2d500333b67` | `32441cd98a79a3d3cf4777260f37762173177b56d0383d24c2f203b563096fc9` (4,734,976) |
 | `lid` | `sdm636-onyx-kontiki2-lid.dts` (`<8 4>`, `SW_LID`) | `trixie-ram.config`, `lid.config` | `97ecc8775ad3fa989b83fff8ef323ad26a4da10a4aa90a054eb2eb3c66fec9fc` | `c8a7025ab39d05fa0d95b084e09230920cc193f28fcd97d1fd229c20c6ab0fb0` | `04a87f7892b4869385ae641c716cc2ec12c1a956ca876c8df4e9e9316abf5c23` (4,714,496) |
 
-- **Hardware testing gate (awaiting explicit owner approval):**
-  1. **Experiment 1 — `<8 4>` boot check:** RAM-only `fastboot boot` of
-     `tlmm-diag` (`<8 4>`) with `300 s`/`2400 s` recovery timers and stock
-     Android check before & after. If it reaches SSH, `0–7` and `12–113` are
-     proven safe at probe; if it faults into `05c6:900e`, boot `<0 114>` +
-     `tlmm-diag.config` and run `tlmm-diag.sh` single-pin `probe_pin` over SSH
-     with pre-read flush to pinpoint the exact failing offset(s).
-  2. **Experiment 2 — `SW_LID` verification:** RAM-only `fastboot boot` of
-     `lid-build` (`sdm636-onyx-kontiki2-lid.dts` + `lid.config`), run
-     `lid-diag.sh state` and `lid-diag.sh watch 600 64` across deliberate
-     cover open/close transitions, and confirm `autosleep` remains `off`.
-  3. **Experiment 3 — 30-minute stability soak:** Run the final verified
-     `SW_LID` + minimal-reservation RAM image for 30 minutes over USB NCM SSH,
-     then verify clean return to stock Android `Kon_Tiki2 / 1 / 13752`.
+- **Hardware verification (`VERIFIED_DEVICE`, 2026-12-13):**
+  1. **Experiment 1 — `<8 4>` TLMM boot & 110-pin scan (`19:27:21Z`–`19:29:11Z`):**
+     - Verified stock Android ADB baseline (`<device-serial-redacted>`, `Kon_Tiki2`, `sys.boot_completed=1`, `13752`), single-process `fastboot -s usb:3-3 getvar unlocked getvar product` (`unlocked: yes`, `product: sdm660`), and `fastboot boot` of `tlmm-diag` (`32441cd9...`).
+     - Reached USB NCM SSH (`1d6b:0104`) in 2 s (`19:27:40Z`), with `3100000.pinctrl` bound to `sdm660-pinctrl`, Debian 13.8 (`systemd` PID 1), `systemctl --failed` empty (`0`), `Err: 0`, and no new kernel errors.
+     - `tlmm-diag.sh mask` reported `valid=110 reserved=4 total=114` (`8–11` masked). Read-only `tlmm-diag.sh scan 0 7` and `tlmm-diag.sh scan 12 113` read `GPIO_CTL`/`GPIO_IO` for **all 110 allowed GPIOs** across `south`, `center`, and `north` tiles cleanly with zero hangs or XPU faults.
+     - Return to Android ADB required manual Power recovery (`~20s + 3s`) solely because a failed `ps` pre-check (`set -e`) skipped `systemctl reboot` while watcher cleanup removed the host interface IP and `watch_ncm_ssh.sh` previously required `18d1:4ee2` on attach. Fixed in [`tools/boot/watch_ncm_ssh.sh`](../../tools/boot/watch_ncm_ssh.sh) (`1d6b:0104` re-attach support) and [`tools/boot/ssh_reboot_android.sh`](../../tools/boot/ssh_reboot_android.sh). Confirmed return to Android ADB `Kon_Tiki2 / 1 / 13752` at `19:39:29Z` with `quirks` empty.
+  2. **Experiment 2 — `SW_LID` (`gpio-keys`) & 30-minute stability soak (`19:40:49Z`–`20:14:13Z`):**
+     - `fastboot boot` of `lid-build` (`04a87f78...`, `sdm636-onyx-kontiki2-lid.dts` + `lid.config`, preserving `gpio-reserved-ranges = <8 4>`) reached NCM SSH in 2 s (`19:41:09Z`) and Debian 13.8 systemd at `19:41:43Z` (`autosleep_node_absent`, `0` failed units).
+     - Confirmed `/dev/input/event0` (`name=gpio-keys`, `sw=1`), IRQ `41` (`msmgpio 105 Edge Hall Effect Sensor`), and 4 cover transitions (`SW_LID=1` closed, `SW_LID=0` open, `IRQ 41` incremented `0 -> 4`, `Err: 0`).
+     - Completed a continuous **30-minute soak** (`up=1956.90 s` at `20:13:41Z`, 12 samples over 180 s intervals: `failed=0`, constant `dmesg_err=4` / `dmesg_warn=8`, `Err: 0`).
+     - Triggered clean reset via [`tools/boot/ssh_reboot_android.sh`](../../tools/boot/ssh_reboot_android.sh); watcher exited cleanly (`0`) and stock Android ADB `Kon_Tiki2 / 1 / 13752` returned at `20:14:13Z` with `quirks` empty.
+  3. **Preserved reproducible baseline:** [`tools/boot/sdm636-onyx-kontiki2-review.dts`](../../tools/boot/sdm636-onyx-kontiki2-review.dts) (`<0 114>`) and the verified `r5` image remain intact as the recovery control alongside the new verified `lid` (`<8 4>`, `EV_SW`/`SW_LID`) build (`test_gpio_lid.py`: `12/12` offline unit tests).

@@ -50,26 +50,39 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 check_routes() {
+    local skip_iface=${1:-}
     ip -j -4 route show table all | python3 -I -c '
 import ipaddress, json, sys
+skip = sys.argv[1]
 link = ipaddress.ip_network("192.168.249.0/30")
 for route in json.load(sys.stdin):
+    if skip and route.get("dev") == skip:
+        continue
     dst = route.get("dst", "default")
     if dst != "default" and link.overlaps(ipaddress.ip_network(dst, strict=False)):
         raise SystemExit("STOP: overlapping host route")
-'
+' "$skip_iface"
 }
 
-[[ $(cat "$port"/{idVendor,idProduct} 2>/dev/null) == $'18d1\n4ee2' ]]
-check_routes
+usb_id=$(cat "$port"/{idVendor,idProduct} 2>/dev/null || true)
+case "$usb_id" in
+    $'18d1\n4ee2') need_fastboot_quirk=1 ;;
+    $'1d6b\n0104') need_fastboot_quirk=0 ;;
+    *) echo "STOP: expected BOOX Android (18d1:4ee2) or NCM (1d6b:0104) on port $1" >&2; exit 1 ;;
+esac
 if (( $# == 2 )); then
     exec 9>/run/kontikios-ncm.lock
     flock -n 9 || { echo 'STOP: another autonomous watcher is active' >&2; exit 1; }
-    before=$(cat "$quirks")
-    [[ -z $before ]] || { echo 'STOP: USB quirks already set; no change' >&2; exit 1; }
-    printf %s "$quirk" > "$quirks"
-    quirk_changed=1
-    [[ $(cat "$quirks") == "$quirk" ]]
+    if (( need_fastboot_quirk )); then
+        check_routes
+        before=$(cat "$quirks")
+        [[ -z $before ]] || { echo 'STOP: USB quirks already set; no change' >&2; exit 1; }
+        printf %s "$quirk" > "$quirks"
+        quirk_changed=1
+        [[ $(cat "$quirks") == "$quirk" ]]
+    else
+        echo "INFO: BOOX NCM already enumerated on port $1; reattaching without fastboot quirk"
+    fi
 fi
 deadline=$((SECONDS+timeout_seconds))
 echo "READY: waiting for BOOX NCM on port $1"
@@ -86,9 +99,15 @@ while (( SECONDS < deadline )); do
             ifindex=$(cat "$net/ifindex")
             restore_quirk
             (( $# == 1 )) || deadline=$((SECONDS+2400))
-            check_routes
-            [[ -z $(ip -4 -o addr show dev "$iface") ]] ||
-                { echo 'STOP: gadget interface already has IPv4' >&2; exit 1; }
+            cur_v4=$(ip -4 -o addr show dev "$iface")
+            if [[ -z $cur_v4 ]]; then
+                check_routes
+            elif [[ " $cur_v4 " == *" $addr "* ]]; then
+                check_routes "$iface"
+            else
+                echo 'STOP: gadget interface already has unexpected IPv4' >&2
+                exit 1
+            fi
             if command -v nmcli >/dev/null && [[ $(nmcli -w 2 -g RUNNING general status) == running ]]; then
                 # DHCP failure on the host can remove the reader's static address.
                 case "$(nmcli -w 2 -g GENERAL.NM-MANAGED device show "$iface")" in
@@ -107,7 +126,9 @@ while (( SECONDS < deadline )); do
             same_iface
             flags=$(cat "$net/flags")
             if (( (flags & 1) == 0 )); then ip link set dev "$iface" up; raised=1; fi
-            ip -4 addr add "$addr" dev "$iface"; added=1
+            if [[ -z $cur_v4 ]]; then
+                ip -4 addr add "$addr" dev "$iface"; added=1
+            fi
             echo 'LINK: BOOX NCM ready for SSH'
             received=0
             while (( SECONDS < deadline )) && same_iface; do
