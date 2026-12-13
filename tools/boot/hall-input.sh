@@ -23,7 +23,7 @@ case "$info" in *consumer=*|*output*|*active-low*) exit 1 ;; esac
 
 case "${1:-}" in
     level) exec gpioget --as-is --numeric -c "$chip" 105 ;;
-    edges) exec timeout 90 gpiomon --banner --edges=both --event-clock=monotonic \
-               --num-events=64 --idle-timeout=30s -c "$chip" 105 ;;
+    edges) exec timeout 600 gpiomon --banner --edges=both --event-clock=monotonic \
+               --num-events=64 -c "$chip" 105 ;;
     *) echo "usage: $0 level|edges" >&2; exit 2 ;;
 esac

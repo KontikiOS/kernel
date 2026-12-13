@@ -140,7 +140,6 @@ configuration (`scripts/extract-ikconfig` on the factory Image) has
 `halldet_work_func` re-reads the raw value: zero selects `KEY_POWER`
 (subject to the autosleep check), one selects `KEY_WAKEUP`. This
 agrees with the [Android key rather than switch capability](M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb).
-**`UNKNOWN`:** actual closed level, bounce and IRQ delivery in Linux.
 Do not use the vendor work delay as a measured debounce interval.
 
 ## hall-1 — single-line input diagnostic
@@ -197,11 +196,61 @@ cached line information first. This is **not** passive MMIO: requesting
 the line can select GPIO, and monitoring configures input and IRQs.
 No bias change is requested. Abort on wrong mask, owner or direction.
 
-**Device procedure, separate approval required:** check stock Android
+## hall-1 — device observations
+
+**`VERIFIED_DEVICE` (2026-12-13):** stock Android `Kon_Tiki2 / 1 / 13752`
+before the single RAM boot. SSH responded at uptime 3.92 s. The 300 s
+watchdog, live GPIO105-only mask and `sdm660-pinctrl` binding matched
+the probe. Debian reached systemd on tmpfs with CPUs 0–7, udev, NCM,
+SSH/SFTP and the fallback active. No failed units at the initial check.
+`gpiochip0 [3100000.pinctrl] (114 lines)` reported GPIO105 as an
+unclaimed input. Two independent `gpioget --as-is --numeric` requests:
+
+| Cover (operator confirmed) | Uptime (s) | Raw GPIO105 |
+|---|---:|---:|
+| Open | 42.86 | 1 |
+| Closed | 147.75 | 0 |
+
+IRQ 41 showed `msmgpio 105 Edge gpiomon`. The first recording lasted
+from 57.59 to 87.83 s; its 30 s idle limit expired with zero edges
+and zero IRQs. The second started at 167.31 s with the idle limit
+removed in RAM. All five saved IRQ samples already showed one, with
+no recorded transition. The **host** runner terminated the NCM watcher
+after 200 s, removing its temporary IPv4 address. SSH lost connectivity
+and the 320 s SSH wrapper timed out. The USB quirk was cleared.
+Stock ADB `Kon_Tiki2 / 1 / 13752` was verified at 15:03:30 UTC
+after a manual reset was requested, well before the 2400 s fallback.
+This was not a test of automatic recovery.
+
+**`INFERRED`:** closure appears active-low. **`UNKNOWN`:** repeatability,
+edge delivery and bounce. Do not assign the initial count of one to a
+movement: `msm_gpio_irq_set_type()` also describes and attempts to
+clear a possible interrupt when first enabling raw status.
+
+## Repeat measurement (separate approval required)
+
+**QEMU only:** rechecked the same boot payload with a new, separately
+hashed userspace kit. Both commands still rejected the missing TLMM
+under line buffering. Debian, SSH/SFTP, cleanup and reset passed.
+An offline mock checked the 600 s argument, absence of an idle limit
+and refusal of occupied, output, inverted or incorrectly masked lines.
+Neither test measured a physical transition.
+
+Wait for the operator to be at the reader before starting. Check stock Android
 `Kon_Tiki2 / 1 / 13752` before and after the single RAM boot. Keep
 the [USB and SSH checks](M2-ssh-debian.md#ssh-probe) and both recovery
-timers. With the cover open record the initial level. During monitoring
-capture `/proc/interrupts` for GPIO105 before and after several
+timers. The host watcher must outlive the session: allow **2700 s**
+in its outer runner (up to 180 s for discovery plus 2400 s for NCM
+and cleanup margin). Stopping it at discovery timeout removes the
+host address even when the guest is healthy.
+
+With the cover open record the initial level. Start a 10-minute
+recording with no idle cutoff and a 64-event safety cap. Confirm the
+IRQ is armed before asking for movements. Use a dedicated SSH command
+with a 620 s timeout, not the short status-check timeout. Stream
+line-buffered output to the host. Distinguish the guest's 600 s
+timeout from an SSH timeout by logging the guest exit status and
+uptime. Capture `/proc/interrupts` for GPIO105 before and after several
 deliberate close/open transitions, while the IRQ is still requested.
 Record monotonic edges without filtering and verify stable levels in
 both positions between runs. Check kernel messages and failed units,
