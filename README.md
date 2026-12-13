@@ -42,7 +42,7 @@
 | Full `start_kernel` execution to `/init` (`PID 1`, `UID 0`) | **Confirmed** (`konos-ram-probe-v1 pid=1 uid=0` in serial log) | **Confirmed** (`maskinit`, HTTP marker, Android in `126.66 s`) |
 | USB NCM (`1d6b:0104`) | SDM636 USB controller not emulated | **Confirmed** (HTTP at `192.168.249.2:8080`) |
 | Debian 13 tmpfs root, systemd PID 1, SSH/SFTP | **Confirmed** (virtio) | **Confirmed** ([r5](docs/milestones/M2-ssh-debian.md#trixie-r5-keep-tmpfiles-cleanup-on-a-blockless-kernel), 30 minutes over NCM, CPUs `0-7`) |
-| [TLMM GPIO105](docs/milestones/M4-gpio.md) & [`GPIO_MAP.md`](docs/hardware/GPIO_MAP.md) | `lid_probe` + DT/config offline tests pass | **GPIO105 levels/IRQs confirmed** (`hall-1`/`hall-2`); `<8 4>` & `SW_LID` device tests await owner approval |
+| [TLMM GPIO105](docs/milestones/M4-gpio.md) & [`GPIO_MAP.md`](docs/hardware/GPIO_MAP.md) | `lid_probe` + DT/config + watcher/reboot offline tests pass (`12/12`) | **Confirmed (`Exp 1` & `Exp 2`, 30-min soak):** `<8 4>` boots cleanly; all 110 lines (`0–7, 12–113`) read safely; `EV_SW`/`SW_LID` transitions (`SW_LID=1/0`, IRQ 41 `0->4`) + `up=1956.90 s` stable; Android ADB returned |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
 | E-Ink (`ED078KH4`), touchscreen, frontlight, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
 
@@ -72,13 +72,15 @@ python3 -m unittest discover -s tools/boot -v
 - [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
+- [`docs/milestones/M5-cpufreq-thermal.md`](docs/milestones/M5-cpufreq-thermal.md) — M5 CPU frequency scaling, OPP, RPM-SMD, regulator & thermal analysis (`Stage 1` `VERIFIED_DEVICE`: `qcom-rpmpd`, 11 thermal zones, PM660 VADC live)
 - [`tools/boot/`](tools/boot/):
-  - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
-  - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — minimal `<8 4>` TLMM reservation candidate and `EV_SW`/`SW_LID` `gpio-keys` DTS
+  - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — preserved recovery RAM-only DTS (`<0 114>`; `qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
+  - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — verified `<8 4>` TLMM reservation and `EV_SW`/`SW_LID` `gpio-keys` DTS
+  - `sdm636-onyx-kontiki2-opp-thermal.dts` & `opp-thermal.config` — Stage 1 M5 `PM_OPP` / `qcom-rpmpd` / `tsens-v2` / `pm660` thermal DTS + config (`<8 4>` preserved)
   - `mainline-probe.config`, `tlmm-diag.config`, `lid.config` — `allnoconfig` fragments (block/MMC/DRM/MSM serial/autosleep disabled)
   - `patches/0001-pinctrl-msm-tlmm-diag.patch` — opt-in single-pin TLMM MMIO read diagnostic (`CONFIG_PINCTRL_MSM_TLMM_DIAG`)
-  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`11` offline unit tests total across `tools/boot/`)
-  - `ram-init.sh`, `syscall_smoke.c`, `lid_probe.c`, `tlmm-diag.sh`, `lid-diag.sh`, `sctlr-roundtrip.S` — init/diagnostics and QEMU/host helpers
+  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`15` offline unit tests total across `tools/boot/`)
+  - `ram-init.sh`, `syscall_smoke.c`, `lid_probe.c`, `tlmm-diag.sh`, `lid-diag.sh`, `opp-thermal-diag.sh`, `watch_ncm_ssh.sh`, `ssh_reboot_android.sh`, `sctlr-roundtrip.S` — init/diagnostics, NCM watcher/reboot, and QEMU/host helpers
 
 ## Licensing & Attribution
 

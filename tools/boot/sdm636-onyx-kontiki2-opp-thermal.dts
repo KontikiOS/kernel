@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// Stage 1 M5 DTS: verified minimal TLMM reservation (<8 4>) plus upstream
+// RPM-SMD power domains (rpmpd), RPM clocks, verified regulators, TSENS v2,
+// and PM660/PM660L thermal sensors with all high-risk blocks kept disabled.
+#include "sdm636-onyx-kontiki2-review.dts"
+
+&tlmm {
+	gpio-reserved-ranges = <8 4>;
+};
