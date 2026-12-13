@@ -62,3 +62,83 @@ matched, including the 4,689,920-byte boot image. This was not another
 device boot. XZ must be enabled **after** `allnoconfig`: enabling
 only `RD_XZ` in that fragment left the ARM64 BCJ decoder disabled.
 The builder checks that the actual included bytes match the input.
+
+## What registration reads
+
+**`VERIFIED_SOURCE` (offline):** the 4.4.194 factory `msm_gpio_template`
+has no `get_direction` callback. Its `gpiochip_add` descriptor loop
+tests for `direction_input` (`gpiochip_add+0x18c`), not the direction
+of each pin. Thus Android booting without a reserved range is not
+evidence that the entire register space is readable.
+
+In Linux 6.12, `gpiochip_add_data_with_key()` initializes the valid
+mask, then calls `get_direction` for every valid offset in order
+(`drivers/gpio/gpiolib.c:1014–1028`). The Qualcomm callback reads
+**CTL**, not the pin level. These are offsets from `_text` in the
+uncompressed **r5** Image, not the earlier diagnostic or Hall build:
+
+| Callback | `ldr w9, [x9]` | Register | Meaning |
+|---|---:|---|---|
+| `msm_gpio_get_direction` | `+0x230e50` | CTL | OE bit 9 |
+| `msm_gpio_get` | `+0x2310f0` | CTL + 4 | input bit 0 |
+
+**`VERIFIED_DEVICE` (prior M2 only):** [substituting zero for the
+direction load](M2-evidence.md#gpio-direction-reads) and separately
+masking all offsets each restored a return to Android. The single-line
+mask later permitted SSH. **`INFERRED`:** the registration read or use
+of its result is implicated. **`UNKNOWN`:** no fault PC, fault address
+or last successful GPIO was captured on the failed boot. Neither USB
+`05c6:900e` nor those controls prove a TrustZone denial. Never ship
+the fake direction result or retry the unmasked image.
+
+## Offline TLMM map
+
+**`VERIFIED_SOURCE`:** run from `kernel/` with the inputs above. The
+tool checks all three input hashes before using factory-specific offsets.
+Use the uncompressed factory Image, not the signed boot partition.
+
+```bash
+S=../hw-discovery/artifacts/analysis
+"$W/r5-control/scripts/dtc/dtc" -q -I dtb -O dts \
+  "$S/konos-boot-dtbs/dtb-01.dtb" > "$W/factory.dts"
+python3 tools/boot/tlmm_map.py "$S/konos-stock-kernel.Image" "$W/factory.dts" \
+  "$PATCHED_LINUX/drivers/pinctrl/qcom/pinctrl-sdm660.c" > "$W/tlmm.tsv"
+```
+
+Stock uses a single resource at `0x03000000`. Linux uses named resources:
+SOUTH `0x03100000` (69 pins), CENTER `0x03500000` (12), NORTH
+`0x03900000` (33). CTL is the tile base plus **global GPIO number**
+times `0x1000`. All 114 factory groups agree on CTL, IO, IRQ config,
+status and target (`+0,+4,+8,+12,+8`). The ten mux slots differ only
+on 13, 40, 41, 43, 44, 52, 58 and 62: factory-only DP, CCI, USB PHY
+or MDP functions. Selector zero is GPIO throughout. The scan finds
+references for 76 offsets, including sleep states and disabled devices.
+Neither a reference nor its absence establishes runtime ownership.
+
+Both compiled v6.12 comparison DTBs, `sdm636-sony-xperia-ganges-mermaid`
+(via Kirin and Nile) and `sdm660-xiaomi-lavender`, reserve `<8 4>`.
+On BOOX, 8–11 are NORTH (`0x03908000` through `0x0390b000`), with
+BLSP SPI3 and, on 10–11, I²C3. Stock disables both bus nodes at
+`c177000` but `fingerprint` is `okay` and references GPIO10 as CS.
+Treat this as a lead, **not** permission to expose the other 110 pins.
+Keep display, frontlight and supply pins 35, 40, 42, 43, 45, 52, 55,
+76, 93 and 106 out of this experiment (`hw-discovery` commit `7a301ab`,
+`docs/display/GPIO_MAP.md`). No bulk reads, mux sweeps or rail changes.
+
+## Hall evidence before measurement
+
+**`VERIFIED_SOURCE`:** GPIO105 is SOUTH: CTL `0x03169000`, IO
+`0x03169004`, IRQ config/target `0x03169008`, status `0x0316900c`.
+Both factory pin states select GPIO, pull-up and 2 mA. The Hall supply
+`pm660l_bob` also feeds the USB PHY L7 regulator; leave it alone.
+
+The symbolized factory Image shows `onyx_hall_probe` requesting flags
+`0x83` (both edges plus shared). `onyx_hall_irq` cancels delayed work
+and queues it with `x3 = 0x78` at `onyx_hall_irq+0x88`. The embedded
+configuration (`scripts/extract-ikconfig` on the factory Image) has
+`CONFIG_HZ=100`, so 120 ticks are nominally **1.2 s**, not 120 ms.
+`halldet_work_func` re-reads the raw value: zero selects `KEY_POWER`
+(subject to the autosleep check), one selects `KEY_WAKEUP`. This
+agrees with the [Android key rather than switch capability](M2-evidence.md#reserve-tlmm-gpios-in-the-probe-dtb).
+**`UNKNOWN`:** actual closed level, bounce and IRQ delivery in Linux.
+Do not use the vendor work delay as a measured debounce interval.
