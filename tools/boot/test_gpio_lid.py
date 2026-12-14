@@ -5,6 +5,7 @@
 """Offline checks for Kon-Tiki 2 M4 TLMM diagnostic, minimal reservation, and SW_LID."""
 
 import os
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,9 @@ import unittest
 
 
 BOOT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kbuild"))
+import inputs  # noqa: E402
+import testenv  # noqa: E402
 KERNEL_DIR = BOOT_DIR.parent.parent
 LINUX_SRC = KERNEL_DIR / "artifacts" / "analysis" / "m3" / "inputs" / "linux-6.12"
 LLVM_BIN = KERNEL_DIR / "artifacts" / "analysis" / "m3" / "inputs" / "llvm" / "usr" / "bin"
@@ -100,10 +104,12 @@ class TestGpioLidArtifacts(unittest.TestCase):
         self.assertIn("usage:", res.stderr)
 
     def test_compile_and_smoke_lid_probe_if_present(self):
+        if testenv.TIER == "static":
+            self.skipTest("tier-static: needs pinned inputs")
+        LLVM_BIN = testenv.inp().toolchain.root / "bin"
+        LLVM_LIB = testenv.inp().toolchain.root / "lib"
         clang = LLVM_BIN / "clang"
-        qemu_usr = KERNEL_DIR / "artifacts" / "analysis" / "m3" / "inputs" / "qemu-user" / "usr" / "bin" / "qemu-aarch64-static"
-        if not (clang.is_file() and qemu_usr.is_file()):
-            self.skipTest("Local LLVM / qemu-aarch64-static not present")
+        qemu_usr = inputs.find("qemu_user", inputs.load_pins()["qemu_user"])
 
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = f"{LLVM_LIB}:{env.get('LD_LIBRARY_PATH', '')}"
@@ -126,10 +132,13 @@ class TestGpioLidArtifacts(unittest.TestCase):
             self.assertEqual(n_res.returncode, 1)
 
     def test_compile_dtbs_and_dry_run_patch_if_present(self):
+        if testenv.TIER == "static":
+            self.skipTest("tier-static: needs pinned inputs")
+        LINUX_SRC = testenv.pristine()
+        LLVM_BIN = testenv.inp().toolchain.root / "bin"
+        LLVM_LIB = testenv.inp().toolchain.root / "lib"
         clang = LLVM_BIN / "clang"
-        dtc = _find_dtc()
-        if not (LINUX_SRC.is_dir() and clang.is_file() and dtc):
-            self.skipTest("Local Linux 6.12 / LLVM / dtc inputs not present")
+        dtc = testenv.dtc()
 
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = f"{LLVM_LIB}:{env.get('LD_LIBRARY_PATH', '')}"

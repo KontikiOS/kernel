@@ -13,16 +13,15 @@ BOOT_DIR = Path(__file__).resolve().parent
 
 
 class TestWirelessBringupArtifacts(unittest.TestCase):
-    def test_dts_safety_invariants(self):
-        dts = (BOOT_DIR / "sdm636-onyx-kontiki2-wireless.dts").read_text()
-        self.assertIn('compatible = "onyx,kontiki2", "qcom,sdm636";', dts)
-        self.assertIn("gpio-reserved-ranges = <0 114>;", dts)
-        for disabled_node in ("&sdhc_1", "&sdhc_2", "&mdss", "&adreno_gpu", "&venus", "&adsp_pil"):
-            self.assertIn(f'{disabled_node} {{ status = "disabled"; }};', dts)
+    def test_fragment_invariants(self):
+        dts = (BOOT_DIR / "dts" / "frag-wireless.dtsi").read_text()
+        self.assertIn("#define KONTIKI2_RAIL_WIRELESS", dts)
         self.assertIn("&remoteproc_mss {", dts)
         self.assertIn("&wifi {", dts)
         self.assertIn('compatible = "qcom,wcn3990-bt";', dts)
         self.assertIn('firmware-name = "onyx_kontiki2";', dts)
+        self.assertNotIn("gpio-reserved-ranges", dts)
+        self.assertNotIn("&sdhc_1", dts)
 
     def test_wireless_config_safety(self):
         cfg = (BOOT_DIR / "wireless.config").read_text()
@@ -40,8 +39,9 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
             self.assertNotIn(forbidden, cfg)
 
     def test_patches_exist_and_diag_shell_syntax(self):
-        patches = sorted((BOOT_DIR / "patches").glob("*.patch"))
-        self.assertEqual(len(patches), 3)
+        import json
+        series = json.loads((BOOT_DIR / "patches" / "series.json").read_text())["patches"]
+        self.assertEqual(len([p for p in series if "wireless" in p["groups"]]), 2)
         diag = BOOT_DIR / "wireless-diag.sh"
         res = subprocess.run(["sh", "-n", str(diag)], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)

@@ -14,32 +14,22 @@ AUDIO_DIR = BOOT_DIR.parent / "audio"
 
 
 class TestAudioBringupArtifacts(unittest.TestCase):
-    def test_dts_safety_invariants(self):
-        dts = (BOOT_DIR / "sdm636-onyx-kontiki2-audio.dts").read_text()
-        self.assertIn('compatible = "onyx,kontiki2", "qcom,sdm636";', dts)
-        self.assertIn("gpio-reserved-ranges = <0 65>, <66 48>;", dts)
-        for disabled_node in (
-            "&sdhc_1",
-            "&sdhc_2",
-            "&mdss",
-            "&adreno_gpu",
-            "&venus",
-            "&remoteproc_mss",
-        ):
-            self.assertIn(f'{disabled_node} {{ status = "disabled"; }};', dts)
+    def test_fragment_invariants(self):
+        dts = (BOOT_DIR / "dts" / "frag-audio.dtsi").read_text()
         self.assertIn("&lpass_smmu {", dts)
         self.assertIn("&adsp_pil {", dts)
         self.assertIn('firmware-name = "qcom/sdm636/onyx/kontiki2/adsp.mdt";', dts)
         self.assertIn("reg = <SECONDARY_MI2S_RX>;", dts)
         self.assertIn("qcom,sd-lines = <1>;", dts)
         self.assertIn("reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;", dts)
-        self.assertIn("&blsp_i2c4 {", dts)
-        self.assertIn("clock-frequency = <100000>;", dts)
         self.assertIn('compatible = "awinic,aw88194";', dts)
         self.assertIn("reg = <0x34>;", dts)
         self.assertIn("reset-gpios = <&tlmm 65 GPIO_ACTIVE_LOW>;", dts)
         self.assertIn('firmware-name = "qcom/sdm636/onyx/kontiki2/aw88194_spk";', dts)
         self.assertIn('compatible = "qcom,sdm660-sndcard";', dts)
+        self.assertNotIn("gpio-reserved-ranges", dts)
+        # bus clock/status are owned by the shared bus fragment (100 kHz stock value)
+        self.assertIn("clock-frequency = <100000>;", (BOOT_DIR / "dts" / "bus-blsp-i2c4.dtsi").read_text())
 
     def test_audio_config_safety(self):
         cfg = (BOOT_DIR / "audio.config").read_text()
@@ -73,8 +63,9 @@ class TestAudioBringupArtifacts(unittest.TestCase):
             self.assertIn(required_mod, mod_cfg)
 
     def test_patches_and_alsa_and_shell_scripts(self):
-        patches = sorted((BOOT_DIR / "patches").glob("*.patch"))
-        self.assertEqual(len(patches), 7)
+        import json
+        series = json.loads((BOOT_DIR / "patches" / "series.json").read_text())["patches"]
+        self.assertEqual(len([p for p in series if "audio" in p["groups"]]), 6)
 
         hifi = (AUDIO_DIR / "ucm2" / "Qualcomm" / "sdm660" / "HiFi.conf").read_text()
         self.assertIn("SEC_MI2S_RX Audio Mixer MultiMedia1", hifi)

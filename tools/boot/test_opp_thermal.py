@@ -5,6 +5,7 @@
 """Offline checks for Kon-Tiki 2 M5 Stage-1 OPP, RPM-SMD, regulators, and thermal setup."""
 
 import os
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -13,6 +14,8 @@ import unittest
 
 
 BOOT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kbuild"))
+import testenv  # noqa: E402
 KERNEL_DIR = BOOT_DIR.parent.parent
 LINUX_SRC = KERNEL_DIR / "artifacts" / "analysis" / "m3" / "inputs" / "linux-6.12"
 LLVM_BIN = KERNEL_DIR / "artifacts" / "analysis" / "m3" / "inputs" / "llvm" / "usr" / "bin"
@@ -51,10 +54,13 @@ class TestOppThermalArtifacts(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_compile_opp_thermal_dtb_if_present(self):
+        if testenv.TIER == "static":
+            self.skipTest("tier-static: needs pinned inputs")
+        LINUX_SRC = testenv.pristine()
+        LLVM_BIN = testenv.inp().toolchain.root / "bin"
+        LLVM_LIB = testenv.inp().toolchain.root / "lib"
         clang = LLVM_BIN / "clang"
-        dtc = _find_dtc()
-        if not (LINUX_SRC.is_dir() and clang.is_file() and dtc):
-            self.skipTest("Local Linux 6.12 / LLVM / dtc inputs not present")
+        dtc = testenv.dtc()
 
         env = os.environ.copy()
         env["LD_LIBRARY_PATH"] = f"{LLVM_LIB}:{env.get('LD_LIBRARY_PATH', '')}"
