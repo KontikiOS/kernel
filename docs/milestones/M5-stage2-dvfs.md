@@ -205,7 +205,7 @@ cluster PLL.
 
 ## 2. Stage B — Read-only diagnostics (implemented, offline)
 
-Patch `0015` (`drivers/soc/qcom/kontiki2-osm-diag.c`,
+Patch `0018` (`drivers/soc/qcom/kontiki2-osm-diag.c`,
 `CONFIG_KONTIKI2_OSM_DIAG`, default n) plus `frag-dvfs-ro.dtsi` and the
 `experimental-dvfs-ro` profile. Design rules and why:
 
