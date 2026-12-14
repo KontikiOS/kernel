@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "comment": "Provenance of every component merged into develop (586d616), plus the charger/idle components ported into kernel-integration-next on top of it and the E-Ink stack ported into kernel-integration-eink on top of that, via docs/integration/ADDING_DRIVERS.md (no git merge of the bring-up branches: patches renumbered, standalone DTS replaced by frag-*, new profiles).",
+ "comment": "Provenance of every component merged into develop (586d616), plus the charger/idle components ported into kernel-integration-next on top of it and the E-Ink stack ported into kernel-integration-eink on top of that, via docs/integration/ADDING_DRIVERS.md (no git merge of the bring-up branches: patches renumbered, standalone DTS replaced by frag-*, new profiles). kernel-overnight (integration/overnight-all) then ports the independent E-Ink audit (eink-audit@6b938d1), the DVFS read-only diagnostic (dvfs-bringup@2ef8fd8) and the FT5436 QA work (ts-qa@b521173) on top of kernel-integration-eink@4b5d590.",
  "base": {
   "branch": "gpio-bringup",
   "head": "7a98ac551abfe33d18c8e3e17489d390bf80601b",
@@ -54,9 +54,10 @@
    "head": "f9d5fbc16cbb40244f9df15154d5dcd7bf1796cd",
    "expected_head": "f9d5fbc",
    "delivers": [
-    "FT5436 FT5436-specific init"
+    "FT5436 FT5436-specific init",
+    "qa/ft5436-enxio@b521173 (ts-qa): stock i2c_4 pinctrl 12 mA+pull-up, chip-id regs 0xA3/0x9F + stock table (patch 0019), read-only power/reset/QUP diagnostic (patch 0020, profile diag-touchscreen)"
    ],
-   "evidence": "OFFLINE (device probe blocker fixed offline, not re-tested)",
+   "evidence": "DEVICE-FAIL: probe NACKs every transfer (ENXIO -6) in 4 device runs; chip-id/diag changes are offline and do NOT fix it",
    "merge_commit": "a42ef46c159f031560805d4a5036e8e55b6be7af"
   },
   {
@@ -104,11 +105,12 @@
    "expected_head": "20f2041",
    "base": "develop@586d616 (research-only merge 1fd2eb4 superseded by the offline stack on this branch)",
    "delivers": [
-    "panel-onyx-k2-link DRM driver (patch 0015 after renumbering, group eink)",
-    "DSI GRB-swap opt-in (patch 0016 after renumbering)",
+    "panel-onyx-k2-link DRM driver (patch 0015 after renumbering, audit-hardened, group eink)",
+    "DSI GRB-swap opt-in (patch 0016)",
     "frag-eink.dtsi + bus-blsp-i2c8.dtsi (TC358762/MAX17135)",
     "eink.config (CONFIG_DRM via allow_forbid_config)",
-    "host SEPDC tools tools/boot/eink/ (wbf.py, epdc.py)"
+    "host SEPDC tools tools/boot/eink/ (wbf.py, epdc.py)",
+    "audit: fail-closed HV hardening, DSI post_disable (patch 0017), PMIC control pins, DSI PHY l1 floor 0.88 V, WBF CRC + SEPDC fixes (eink-audit@6b938d1, see EINK_INDEPENDENT_AUDIT.md; audit doc uses the pre-renumbering numbers 0014/0015/0016)"
    ],
    "not_delivered": [
     "onyx,expected-vcom-dvr in DT (HV stays disarmed; requires the H2 hardware read)",
@@ -116,7 +118,7 @@
    ],
    "evidence": "OFFLINE",
    "merge_commit": null,
-   "integration": "ported in kernel-integration-eink on kernel-integration-next@6343e1f (patches renumbered 0014->0015, 0015->0016 to follow charger 0014; profiles experimental-eink + stage-0 eink-probe; NOT in integrated)"
+   "integration": "ported in kernel-integration-eink on kernel-integration-next@6343e1f (patches renumbered 0014->0015, 0015->0016 to follow charger 0014; profiles experimental-eink + stage-0 eink-probe; NOT in integrated); overnight: audit commits 53d8c56 58769df fffc40a 2b9fa59 6b938d1 cherry-picked (audit 0014/0015/0016 -> 0015/0016/0017)"
   },
   {
    "component": "charger-bringup",
@@ -159,12 +161,12 @@
   {
    "component": "dvfs-bringup",
    "branch": "dvfs-bringup",
-   "head": null,
-   "expected_head": null,
+   "head": "2ef8fd8",
+   "expected_head": "2ef8fd8",
    "base": "kernel-integration-next@6343e1f81bb2ec0851ff53fee80ffc31a06f3c59",
    "delivers": [
     "M5 Stage 2 OSM/CPRh research (docs/milestones/M5-stage2-dvfs.md)",
-    "read-only OSM/CPRh/PLL diagnostic (patch 0015, group dvfs-ro)",
+    "read-only OSM/CPRh/PLL diagnostic (patch 0018 after renumbering, group dvfs-ro)",
     "dvfs-ro.config + frag-dvfs-ro.dtsi + dvfs-diag.sh",
     "experimental-dvfs-ro profile (OFFLINE)"
    ],
@@ -174,7 +176,23 @@
    ],
    "evidence": "OFFLINE",
    "merge_commit": null,
-   "integration": "new on kernel-integration-next@6343e1f (worktree kernel-dvfs-bringup; not merged)"
+   "integration": "cherry-picked 2ef8fd8 in kernel-overnight (patch 0015 -> 0018); active scaling stays BLOCKED"
+  },
+  {
+   "component": "ts-qa (qa/ft5436-enxio)",
+   "branch": "qa/ft5436-enxio",
+   "head": "b521173",
+   "expected_head": "b521173",
+   "base": "kernel-integration-next@6343e1f",
+   "delivers": [
+    "patch 0019 (chip-id), patch 0020 (diag), bus-blsp-i2c4 pinctrl, diag-touchscreen profile, FT5436_* analysis docs"
+   ],
+   "not_delivered": [
+    "any fix for the ENXIO (root cause unknown)"
+   ],
+   "evidence": "OFFLINE",
+   "merge_commit": null,
+   "integration": "cherry-picked as final-state files in kernel-overnight (0015->0019, 0016->0020)"
   }
  ]
 }
