@@ -104,7 +104,8 @@ def control_template():
 
 
 def level5(gray: int) -> int:
-    return gray >> 3
+    """8-bit grey -> the panel's 16 levels (0..30, even), as GlassineOS."""
+    return (gray >> 4) << 1
 
 
 def render_frames(lut: bytes, old_gray: bytes, new_gray: bytes, zero_diagonal: bool = False):
@@ -148,14 +149,40 @@ def render_frames(lut: bytes, old_gray: bytes, new_gray: bytes, zero_diagonal: b
         yield words
 
 
-def dc_stats(lut: bytes):
-    """Per-frame signed phase sums: the offline DC-balance report."""
+def _phase_sign(phase: int) -> int:
+    """Signed net drive: phase 2 white-ward (+1), phase 1 black-ward (-1)."""
+    return 1 if phase == 2 else -1 if phase == 1 else 0
+
+
+def dc_stats(lut: bytes, old_gray: bytes = None, new_gray: bytes = None,
+             zero_diagonal: bool = False):
+    """Per-frame signed phase sums.
+
+    With old/new planes the sum is weighted by the actual pixel transitions
+    (each pixel contributes its LUT cell's signed phase); without planes it is
+    the unweighted sum over all 1024 LUT cells and is diagnostic only.
+    """
     if not lut or len(lut) % 1024:
         raise WbfError("LUT is not a whole number of 1024-phase frames")
+    counts = None
+    if (old_gray is None) != (new_gray is None):
+        raise WbfError("both old and new gray planes are required")
+    if old_gray is not None:
+        if len(old_gray) != PANEL_W * PANEL_H or len(new_gray) != PANEL_W * PANEL_H:
+            raise WbfError(f"gray planes must be {PANEL_W}x{PANEL_H} bytes")
+        counts = [0] * 1024
+        for old_px, new_px in zip(old_gray, new_gray):
+            counts[level5(new_px) * 32 + level5(old_px)] += 1
+        if zero_diagonal:
+            for level in range(32):
+                counts[level * 32 + level] = 0
     stats = []
     for frame in range(len(lut) // 1024):
         lf = lut[frame * 1024:(frame + 1) * 1024]
-        stats.append(sum(1 if p == 1 else -1 if p == 2 else 0 for p in lf))
+        if counts is None:
+            stats.append(sum(_phase_sign(p) for p in lf))
+        else:
+            stats.append(sum(counts[i] * _phase_sign(lf[i]) for i in range(1024)))
     return stats
 
 
@@ -172,20 +199,18 @@ def main() -> int:
     args = parser.parse_args()
     try:
         waveform = Wbf(read_input(args.wbf))
-        errors = waveform.checksum_errors()
-        if errors:
-            print(f"refusing WBF with {len(errors)} table checksum mismatch(es)", file=sys.stderr)
-            return 2
+        waveform.require_valid_checksums()
         temp = waveform.temperature_index(args.temp_c)
         lut = waveform.decode(args.mode, temp)
-        old_gray = args.old.read_bytes()
-        new_gray = args.new.read_bytes()
+        old_gray = read_input(args.old)
+        new_gray = read_input(args.new)
         frames = list(render_frames(lut, old_gray, new_gray, args.zero_diagonal))
-        with args.out.open("wb") as out:
+        dc_sums = dc_stats(lut, old_gray, new_gray, args.zero_diagonal)
+        with args.out.open("xb") as out:
             for words in frames:
                 out.write(struct.pack(f"<{len(words)}I", *words))
         print(f"mode={args.mode} temp_index={temp} frames={len(frames)} "
-              f"dc_sums={dc_stats(lut)} wrote {args.out}")
+              f"dc_sums={dc_sums} dc_total={sum(dc_sums)} wrote {args.out}")
         return 0
     except (OSError, WbfError) as error:
         print(str(error), file=sys.stderr)

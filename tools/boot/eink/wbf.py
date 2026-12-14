@@ -5,9 +5,10 @@
 
 Adapted from hw-discovery/tools/display/wbf_decode.py (MIT): it reports the
 fourth-byte table checksum (low byte of the three pointer bytes summed) that
-the public GlassineOS parser does not check. On the recovered Kon-Tiki 2
-waveform all 120 mode/temperature entries pass (VERIFIED_SOURCE, see
-hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md).
+the public GlassineOS parser does not check, and the header CRC-32 (inkwave
+semantics: offset 0 over the file with its own four bytes treated as zero).
+On the recovered Kon-Tiki 2 waveform all 120 mode/temperature entries pass
+(VERIFIED_SOURCE, see hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md).
 
 This tool never opens a device: input must be a regular file given on the
 command line. Decoded output is one unpacked 2-bit drive phase per byte,
@@ -16,6 +17,7 @@ command line. Decoded output is one unpacked 2-bit drive phase per byte,
 import argparse
 import stat
 import struct
+import zlib
 from pathlib import Path
 
 HEADER_LEN = 0x30
@@ -52,6 +54,11 @@ class Wbf:
         declared_size = struct.unpack_from("<I", data, 4)[0]
         if declared_size != len(data):
             raise WbfError(f"header length {declared_size} != actual length {len(data)}")
+        stored_crc = struct.unpack_from("<I", data, 0)[0]
+        crc = zlib.crc32(b"\0\0\0\0")
+        crc = zlib.crc32(memoryview(data)[4:], crc) & 0xffffffff
+        if stored_crc != crc:
+            raise WbfError(f"header CRC-32 0x{stored_crc:08x} != computed 0x{crc:08x}")
         self.data = data
         self.frame_rate = data[0x17]
         self.end_marker = data[0x28]
@@ -94,6 +101,11 @@ class Wbf:
             if stored != computed:
                 errors.append((entry, stored, computed))
         return errors
+
+    def require_valid_checksums(self) -> None:
+        errors = self.checksum_errors()
+        if errors:
+            raise WbfError(f"WBF table checksum mismatch in {len(errors)} entry/entries")
 
     def _pointer(self, offset: int) -> int:
         pointer = u24(self.data, offset)
@@ -169,6 +181,7 @@ def main() -> int:
                     phases = waveform.decode(mode, temp)
                     print(f"mode={mode} temp={temp} decoded_frames={len(phases) // PHASES_PER_FRAME}")
         else:
+            waveform.require_valid_checksums()
             decoded = waveform.decode(args.mode, args.temperature_index)
             with args.output.open("xb") as output:
                 output.write(decoded)

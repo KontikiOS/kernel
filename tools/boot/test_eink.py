@@ -8,8 +8,11 @@ link driver patch (0015): only ENABLE (0x09) may be written to the
 MAX17135, HV defaults off and can never arm without a DT VCOM expectation.
 """
 import struct
+import subprocess
 import sys
+import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +55,9 @@ def synthetic_wbf(corrupt_checksum=False):
     struct.pack_into('<I', buf, 4, total)
     if corrupt_checksum:
         buf[64 + 3] ^= 0xFF
+    crc = zlib.crc32(b'\0\0\0\0')
+    crc = zlib.crc32(memoryview(buf)[4:], crc) & 0xFFFFFFFF
+    struct.pack_into('<I', buf, 0, crc)
     return bytes(buf)
 
 
@@ -80,15 +86,34 @@ class TestWbfParser(unittest.TestCase):
         self.assertEqual(len(rle), 1024)      # 256 repeats of one packed byte
         self.assertEqual(set(rle), {1})
 
-    def test_rejects_bad_inputs(self):
+    def test_header_crc_and_rejections(self):
         with self.assertRaises(wbf.WbfError):
             wbf.Wbf(b'\x00' * 16)
         bad = bytearray(synthetic_wbf())
         struct.pack_into('<I', bad, 4, 9999)  # declared size lies
+        crc = zlib.crc32(b'\0\0\0\0')
+        crc = zlib.crc32(memoryview(bad)[4:], crc) & 0xFFFFFFFF
+        struct.pack_into('<I', bad, 0, crc)
         with self.assertRaises(wbf.WbfError):
             wbf.Wbf(bytes(bad))
+        bitflip = bytearray(synthetic_wbf())
+        bitflip[100] ^= 1
+        with self.assertRaises(wbf.WbfError) as ctx:
+            wbf.Wbf(bytes(bitflip))
+        self.assertIn('CRC-32', str(ctx.exception))
         with self.assertRaises(wbf.WbfError):
             wbf.Wbf(synthetic_wbf()).decode(7, 0)
+
+    def test_extract_refuses_bad_table_checksum(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'bad.wbf'
+            out = Path(d) / 'out.bin'
+            src.write_bytes(synthetic_wbf(corrupt_checksum=True))
+            r = subprocess.run([sys.executable, str(HERE / 'eink' / 'wbf.py'),
+                                'extract', str(src), '0', '0', str(out)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertFalse(out.exists())
 
 
 class TestEpdcRender(unittest.TestCase):
@@ -100,6 +125,14 @@ class TestEpdcRender(unittest.TestCase):
         self.assertEqual(epdc.DATA0, 1469)
         self.assertEqual(epdc.LINE_WORDS, 285)
         self.assertEqual(epdc.WORDS, 285 * 1423)
+
+    def test_level_mapping_is_panel_16_levels(self):
+        self.assertEqual(epdc.level5(0), 0)
+        self.assertEqual(epdc.level5(127), 14)
+        self.assertEqual(epdc.level5(128), 16)
+        self.assertEqual(epdc.level5(255), 30)
+        self.assertTrue(all(epdc.level5(g) <= 30 and epdc.level5(g) % 2 == 0
+                            for g in range(256)))
 
     def test_uniform_darkening_fills_data_words(self):
         old = bytes((255,)) * (epdc.PANEL_W * epdc.PANEL_H)
@@ -129,9 +162,21 @@ class TestEpdcRender(unittest.TestCase):
         self.assertEqual(kept[epdc.DATA0] & 0xFFFF, 0xFFFF)
         self.assertEqual(zeroed[epdc.DATA0] & 0xFFFF, 0x0000)
 
-    def test_dc_stats(self):
+    def test_dc_stats_sign_and_weighting(self):
         self.assertEqual(epdc.dc_stats(bytes((1, 2, 0, 0) * 256)), [0])
-        self.assertEqual(epdc.dc_stats(bytes((1,) * 1024)), [1024])
+        self.assertEqual(epdc.dc_stats(bytes((1,) * 1024)), [-1024])
+        self.assertEqual(epdc.dc_stats(bytes((2,) * 1024)), [1024])
+        n = epdc.PANEL_W * epdc.PANEL_H
+        white = bytes((255,)) * n
+        black = bytes((0,)) * n
+        lut = bytearray(1024)
+        lut[epdc.level5(255) * 32 + epdc.level5(0)] = 1  # white <- black
+        self.assertEqual(epdc.dc_stats(bytes(lut), black, white), [-n])
+        self.assertEqual(epdc.dc_stats(bytes(lut), black, white, zero_diagonal=True), [-n])
+        diag = bytearray(1024)
+        diag[epdc.level5(255) * 32 + epdc.level5(255)] = 1
+        self.assertEqual(epdc.dc_stats(bytes(diag), white, white), [-n])
+        self.assertEqual(epdc.dc_stats(bytes(diag), white, white, zero_diagonal=True), [0])
 
 
 class TestDriverPatchInvariants(unittest.TestCase):
@@ -159,6 +204,38 @@ class TestDriverPatchInvariants(unittest.TestCase):
         self.assertIn('{ 0x0114, 0x8 }', self.src)
         self.assertIn('{ 0x0470, 0xfc820000 }', self.src)
         self.assertNotIn('0x6c420000', self.src)  # that is the Note Air word
+
+    def test_enable_requires_bridge_and_enabled_link_clocks(self):
+        self.assertIn('if (!ctx->bridge_up) {', self.src)
+        self.assertIn('__clk_is_enabled(ctx->pclk)', self.src)
+        self.assertIn('__clk_is_enabled(ctx->byte)', self.src)
+        self.assertIn('DSI link clocks missing from DT: rails stay off', self.src)
+        self.assertIn('DSI byte clock %lu Hz', self.src)
+
+    def test_power_good_timeout_is_always_fatal(self):
+        self.assertIn('no power good within', self.src)
+        self.assertIn('MAX17135 no power good within %u ms (FAULT 0x%x): refusing HV', self.src)
+        self.assertNotIn('!(v & BIT(7))', self.src)
+
+    def test_preflight_reads_all_before_refusing_and_no_new_writes(self):
+        self.assertIn('MAX17135 id=0x%02x rev=0x%02x DVR=0x%02x ENABLE=0x%02x FAULT=0x%02x temp=%d', self.src)
+        self.assertIn('MAX17135 timing%d = %d (stock %d)', self.src)
+        # rails-off must verify the state and retry the backstop on failure
+        self.assertIn('static int k2_rails_down(', self.src)
+        self.assertIn('k2_rails_down_retry', self.src)
+        self.assertIn('MAX17135 rails off NOT confirmed', self.src)
+        self.assertIn('MAX17135 ENABLE read before V3P3 failed', self.src)
+        self.assertIn('MAX17135 ENABLE=0x%x before V3P3', self.src)
+        # cleanup paths turn HV and bridge off, and wakeup/VCOM_CTRL are held low
+        self.assertIn('k2_bridge_down(ctx);', self.src.split('static void k2_link_shutdown')[1])
+        self.assertIn('devm_gpiod_get_optional(dev, "pmic-wakeup", GPIOD_OUT_LOW)', self.src)
+        self.assertIn('devm_gpiod_get_optional(dev, "pmic-vcom-ctrl", GPIOD_OUT_LOW)', self.src)
+
+    def test_dsi_post_disable_patch_is_series(self):
+        patch = (PATCH_DIR / '0016-drm-msm-dsi-post-disable-only-powered.patch').read_text()
+        self.assertIn('bool link_powered;', patch)
+        self.assertIn('if (!msm_dsi->link_powered)', patch)
+        self.assertIn('link_powered = false;', patch)
 
 
 if __name__ == '__main__':
