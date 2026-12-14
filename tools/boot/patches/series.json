@@ -60,11 +60,11 @@
   },
   {
    "file": "0006-power-supply-qcom-pm660-fg-monitor.patch",
-   "sha256": "6886673f42c5513d8dcdd8e1032ade6c7e1c59d086a85a93f1ac0841952e615b",
+   "sha256": "d8e09900652a15c895af1a1874f81333f0adccc73dd365789c6408d017309788",
    "groups": [
     "battery"
    ],
-   "source": "battery-bringup@ef209df",
+   "source": "battery-bringup@60b1fce",
    "evidence": "OFFLINE"
   },
   {

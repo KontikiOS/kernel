@@ -3,7 +3,8 @@ Subject: [PATCH] power: supply: qcom: add monitor-only PM660/PMI8998 FG driver
 
 Add a read-only backport of the downstream pmi8998_fg driver
 (sdm660-mainline, GPL-2.0) for the PM660 Gen3 fuel gauge, stripped to
-pure memif parameter reads:
+pure read-only SPMI register reads (fg-batt-soc @0x4000 and
+fg-batt-info @0x4100):
 
 - probe performs no register writes (no IMA_CFG/DMA/profile writes);
 - no set_property, no charging control, no calibration writes;
@@ -51,7 +52,7 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
 --- /dev/null
 +++ b/drivers/power/supply/qcom_pm660_fg.c
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,283 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Monitor-only Qualcomm PM660/PMI8998 Gen3 fuel gauge.
@@ -59,7 +60,8 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 + * Read-only backport of sdm660-mainline pmi8998_fg (GPL-2.0-only):
 + * probe writes nothing, no set_property, no memif/DMA transaction
 + * setup, no battery-profile loading. Values are the FG firmware's
-+ * cached parameters, read over the memory interface.
++ * cached parameters, read directly from fg-batt-soc (0x4000) and
++ * fg-batt-info (0x4100) SPMI registers.
 + */
 +#include <linux/device.h>
 +#include <linux/interrupt.h>
@@ -72,16 +74,15 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +#include <linux/power_supply.h>
 +#include <linux/regmap.h>
 +#include <linux/types.h>
-+#include <linux/workqueue.h>
 +
-+#define FG_SOC_ADDR		0x009	/* BATT_MONOTONIC_SOC, pairs at +0/+1 */
-+#define FG_BATT_TEMP		0x150	/* PARAM_ADDR_BATT_TEMP */
-+#define FG_BATT_VOLTAGE		0x1a0	/* PARAM_ADDR_BATT_VOLTAGE */
-+#define FG_BATT_CURRENT		0x1a2	/* PARAM_ADDR_BATT_CURRENT */
-+#define FG_JEITA_COLD		0x162
-+#define FG_JEITA_COOL		0x163
-+#define FG_JEITA_WARM		0x164
-+#define FG_JEITA_HOT		0x165
++#define FG_SOC_ADDR		0x009	/* fg-batt-soc: BATT_MONOTONIC_SOC (+0/+1) */
++#define FG_BATT_TEMP		0x150	/* fg-batt-info (+0x50): BATT_TEMP */
++#define FG_BATT_VOLTAGE		0x1a0	/* fg-batt-info (+0xa0): VBATT */
++#define FG_BATT_CURRENT		0x1a2	/* fg-batt-info (+0xa2): IBATT */
++#define FG_JEITA_COLD		0x162	/* fg-batt-info (+0x62): JEITA_COLD */
++#define FG_JEITA_COOL		0x163	/* fg-batt-info (+0x63): JEITA_COOL */
++#define FG_JEITA_WARM		0x164	/* fg-batt-info (+0x64): JEITA_WARM */
++#define FG_JEITA_HOT		0x165	/* fg-batt-info (+0x65): JEITA_HOT */
 +#define FG_TEMP_MSB_MASK	GENMASK(2, 0)
 +
 +struct qcom_pm660_fg {
@@ -107,6 +108,14 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +		return ret;
 +	if (cap[0] != cap[1])
 +		cap[0] = min(cap[0], cap[1]);
++	if (cap[0] == 0) {
++		*val = 0;
++		return 0;
++	}
++	if (cap[0] == 0xff) {
++		*val = 100;
++		return 0;
++	}
 +	*val = DIV_ROUND_CLOSEST((cap[0] - 1) * 98, 0xff - 2) + 1;
 +	return 0;
 +}
@@ -179,8 +188,8 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +	ret = fg_read(chip, &temp, reg, 1);
 +	if (ret)
 +		return ret;
-+	/* 0.5 C steps, base -30 C (upstream conversion). */
-+	*val = (((5 * temp) / 10) - 30) * 10;
++	/* 0.5 C (5 tenths C) steps, base -30 C (-300 tenths C). */
++	*val = 5 * temp - 300;
 +	return 0;
 +}
 +
@@ -214,9 +223,10 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +		 */
 +		ret = fg_get_current(chip, &val->intval);
 +		if (!ret) {
-+			if (val->intval < 0)
++			/* fg_get_current returns PSY sign: >0 charging, <0 discharging. */
++			if (val->intval > 0)
 +				val->intval = POWER_SUPPLY_STATUS_CHARGING;
-+			else if (val->intval > 0)
++			else if (val->intval < 0)
 +				val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
 +			else
 +				val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;

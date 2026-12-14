@@ -13,7 +13,7 @@
 		voltage-min-design-microvolt = <3300000>;
 		/* Factory qcom,max-voltage-uv 0x426030 = 4350000 uV. */
 		voltage-max-design-microvolt = <4350000>;
-		technology = "Li-ion";
+		device-chemistry = "lithium-ion";
 	};
 };
 &pm660_rradc {

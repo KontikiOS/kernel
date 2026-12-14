@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 KontikiOS contributors
 """Offline checks for M8 monitor-only battery artifacts."""
+import json
 from pathlib import Path
 import subprocess
 import unittest
@@ -15,6 +16,8 @@ class TestBatteryArtifacts(unittest.TestCase):
         dts = (BOOT_DIR / "dts" / "frag-battery.dtsi").read_text()
         self.assertIn("charge-full-design-microamp-hours = <3150000>;", dts)
         self.assertIn("voltage-max-design-microvolt = <4350000>;", dts)
+        self.assertIn('device-chemistry = "lithium-ion";', dts)
+        self.assertNotIn("technology =", dts)
         self.assertIn("&pm660_charger {", dts)
         self.assertIn('status = "disabled";', dts.split("&pm660_charger {")[1])
         self.assertIn("&pm660_fg {", dts)
@@ -28,6 +31,13 @@ class TestBatteryArtifacts(unittest.TestCase):
         for forbidden in ("CONFIG_BLOCK=y", "CONFIG_MMC=y", "CONFIG_DRM=y",
                           "CONFIG_CHARGER_QCOM_SMB2=y"):
             self.assertNotIn(forbidden, cfg)
+        # Debian Trixie RAM-image fragment must also be present and compatible.
+        trixie = (BOOT_DIR / "trixie-ram.config").read_text()
+        for req in ("CONFIG_DEVTMPFS=y", "CONFIG_UNIX=y",
+                    "CONFIG_UNIX98_PTYS=y", "CONFIG_CGROUPS=y",
+                    "CONFIG_EPOLL=y", "CONFIG_INOTIFY_USER=y",
+                    "CONFIG_TMPFS_XATTR=y", "CONFIG_SECCOMP=y"):
+            self.assertIn(req, trixie)
 
     def test_patch_has_no_forbidden_writes(self):
         txt = PATCH.read_text()
@@ -60,8 +70,19 @@ class TestBatteryArtifacts(unittest.TestCase):
                              f"monitor-only patch code must not contain {forbidden!r}")
         for req in ("regmap_bulk_read", "POWER_SUPPLY_PROP_CAPACITY",
                     "POWER_SUPPLY_PROP_VOLTAGE_NOW", "POWER_SUPPLY_PROP_CURRENT_NOW",
-                    "POWER_SUPPLY_PROP_TEMP", "soc-delta"):
+                    "POWER_SUPPLY_PROP_TEMP", "soc-delta", "5 * temp - 300"):
             self.assertIn(req, txt)
+        # STATUS sign must match PSY current convention (>0 charging, <0 discharging).
+        self.assertRegex(
+            code,
+            r"if\s*\(\s*val->intval\s*>\s*0\s*\)\s*val->intval\s*=\s*POWER_SUPPLY_STATUS_CHARGING;",
+        )
+        self.assertRegex(
+            code,
+            r"else\s+if\s*\(\s*val->intval\s*<\s*0\s*\)\s*val->intval\s*=\s*POWER_SUPPLY_STATUS_DISCHARGING;",
+        )
+        # Capacity boundary guards (0x00 -> 0%, 0xff -> 100%).
+        self.assertIn("cap[0] == 0xff", code)
 
     def test_diag_script_syntax_and_readonly(self):
         p = BOOT_DIR / "battery-diag.sh"
@@ -72,6 +93,16 @@ class TestBatteryArtifacts(unittest.TestCase):
         self.assertNotRegex(txt, r">\s*/sys/")
         self.assertNotIn("current_max", txt)
         self.assertNotIn("charge_control", txt)
+        # Must cover both VADC (_input) and RRADC (_raw/_scale/_offset/_label) and quote strings
+        self.assertIn("in_*_raw", txt)
+        self.assertIn("in_*_input", txt)
+        self.assertIn("jstr", txt)
+        sample = subprocess.run(["sh", str(p), "1", "1"],
+                                capture_output=True, text=True)
+        self.assertEqual(sample.returncode, 0, sample.stderr)
+        obj = json.loads(sample.stdout.strip())
+        self.assertIn("ts", obj)
+        self.assertIn("thermal", obj)
 
 if __name__ == "__main__":
     unittest.main()

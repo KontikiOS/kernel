@@ -68,8 +68,8 @@
   {
    "component": "battery-bringup",
    "branch": "battery-bringup",
-   "head": "ef209dfae31e9d991322d8ec13e9399d903d1535",
-   "expected_head": "ef209df",
+   "head": "60b1fce8cec6f5f9437cdf6b883c5896f1802ba3",
+   "expected_head": "60b1fce",
    "delivers": [
     "monitor-only PM660 FG",
     "RRADC"

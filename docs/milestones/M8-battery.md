@@ -84,43 +84,57 @@ Files:
 - `tools/boot/patches/0002-power-supply-qcom-pm660-fg-monitor.patch` —
   new `drivers/power/supply/qcom_pm660_fg.c` (read-only backport of
   sdm660-mainline `pmi8998_fg.c`, GPL-2.0-only, memory-interface init
-  removed), Kconfig/Makefile entries, `pm660_fg: battery@4000`
+  removed; direct SPMI reads of `fg-batt-soc` `@0x4000` and
+  `fg-batt-info` `@0x4100`), Kconfig/Makefile entries, `pm660_fg: battery@4000`
   (`qcom,pmi8998-fg`, `soc-delta` IRQ = SPMI 0x40 bit 3 rising) in
   `pm660.dtsi` (disabled by default), DT binding YAML.
 - `tools/boot/sdm636-onyx-kontiki2-battery.dts` — includes the M5
-  Stage-1 DTS (preserves `<8 4>`), adds `simple-battery` node (§3),
+  Stage-1 DTS (preserves `<8 4>`), adds `simple-battery` node (§3,
+  `device-chemistry = "lithium-ion"`),
   enables `pm660_rradc` + `pm660_fg` with `monitored-battery`,
   explicitly disables `pm660_charger`.
 - `tools/boot/battery.config` — `CONFIG_POWER_SUPPLY=y`,
   `CONFIG_BATTERY_QCOM_PM660_FG=y`, `CONFIG_QCOM_SPMI_RRADC=y`;
-  charger driver explicitly unset. Merged over the M5
-  `opp-thermal.config` chain (`mainline-probe` + opp-thermal + battery).
+  charger driver explicitly unset. Merged on top of `trixie-ram.config`
+  + `opp-thermal.config` (`mainline-probe` + `trixie-ram` +
+  `opp-thermal` + `battery`).
 - `tools/boot/battery-diag.sh` — read-only NDJSON sampler (§6).
 - `tools/boot/test_battery.py` — offline tests (§7).
 
-### 5.1 Safety properties of the FG backport
+### 5.1 Safety properties of the FG backport & RRADC
 
 - Probe performs **zero register writes**: no memif IMA/DMA setup, no
   IACS clear sequence, no profile load. The offline test asserts the
   absence of `regmap_write` / `regmap_update_bits` / `.set_property` /
   memif-init symbols in driver code.
-- Reads are the downstream driver's cached-parameter reads
-  (`regmap_bulk_read`): monotonic SoC @FG+0x009 (dual-byte min),
-  BATT_TEMP @+0x150 (×10/4 − 2730 → tenths °C), BATT_CURRENT @+0x1a2
-  (×488281/1000 µA, sign-flipped to PSY convention), BATT_VOLTAGE
-  @+0x1a0 (×122070/1000 µV), JEITA thresholds @+0x162..0x165
-  (0.5 °C steps, −30 °C base).
+- Reads are direct `regmap_bulk_read` calls on `fg-batt-soc` (`0x4000`)
+  and `fg-batt-info` (`0x4100`) firmware-cached registers (no `0x4400`
+  memif SRAM transactions): monotonic SoC @`0x4009` (dual-byte min,
+  `0x00`→0 %, `0xff`→100 %), BATT_TEMP @`0x4150` (×10/4 − 2730 →
+  tenths °C), BATT_CURRENT @`0x41a2` (×488281/1000 µA, sign-flipped
+  to PSY convention: charging > 0, discharging < 0), BATT_VOLTAGE
+  @`0x41a0` (×122070/1000 µV), JEITA thresholds @`0x4162..0x4165`
+  (`5 * raw - 300` → tenths °C in 0.5 °C steps from −30 °C).
 - `power_supply` properties: `capacity`, `voltage_now`, `current_now`,
   `temp`, `temp_min/max`, `temp_alert_min/max`, `status` (derived from
-  current sign only), `present`, `technology`, plus battery-info
-  properties (`charge_full_design`, `voltage_{min,max}_design`) via
-  the 6.12 core from the `simple-battery` node.
+  `current_now` sign: `> 0` charging, `< 0` discharging), `present`,
+  `technology`, plus battery-info properties (`charge_full_design`,
+  `voltage_{min,max}_design`) via the 6.12 core from `simple-battery`.
+- **RRADC notes:** `rradc_probe()` performs zero writes when
+  `qcom,batt-id-delay-ms` is absent. On-demand sysfs reads of
+  `usbin_v` (`in_voltage0_raw`), `pmi8998_die` (`in_temp2_raw`), and
+  `batt_id` (`in_resistance0_raw`) temporarily toggle RRADC continuous-mode
+  and trigger bits during conversion and clear them afterwards (measurement
+  control only, no charger writes). All 9 physical RRADC channels expose
+  `in_*_raw` (+ `_scale`/`_offset`/`_label`), not `in_*_input`.
+  Upstream `qcom-spmi-rradc.c` also has a `fab_id` fallback bug returning
+  `-EINVAL` if PM660 `fab_id` is neither GF nor TSMC (`UNKNOWN` on device).
 - **Not reported:** `charge_now` / `charge_full` (no coulomb counter is
   exposed by this driver; stock Android's charge counter comes from
   the downstream FG driver — `UNKNOWN` mainline equivalent),
   `health` (no FG health source without the charger), USB `online`
-  (authority is the disabled SMB2 charger; RRADC `usbin_i/v` IIO
-  channels are the monitor-only substitute).
+  (authority is the disabled SMB2 charger; RRADC `in_current0_raw` /
+  `in_voltage0_raw` IIO channels are the monitor-only substitute).
 
 ### 5.2 Known limitations / blockers
 
@@ -163,29 +177,58 @@ patch -p1 < tools/boot/patches/0002-power-supply-qcom-pm660-fg-monitor.patch
 BOARD_DTS=tools/boot/sdm636-onyx-kontiki2-battery.dts \
   bash tools/boot/build_ram_kernel.sh <patched> <stock-boot.img> \
   <baseline-initramfs.cpio.xz> <out> \
-  tools/boot/opp-thermal.config tools/boot/battery.config
+  tools/boot/trixie-ram.config tools/boot/opp-thermal.config \
+  tools/boot/battery.config
 ```
 
 Result (host build, `LLVM=1`, clang 23.1.5):
 
-- Image SHA-256 `7a3a1f180cbd04380003e0b4c62bd238e341cca0a46967506f969067c6d6d844`
-- board.dtb SHA-256 `778797cae9c34e62330c55a8e9f6720e3045ae85fa1284c87823486c695843ff`
-- `boot/konos-mainline-probe.img` SHA-256 `ddd1a678713a9fabcc8dd42767052d41ba753d08c8ae9b0896a4141b3acef8a9`
+- `Image` SHA-256 `93ca0545953ec8f56565fd32777a553fa5036a20fed6b2bec7de9ac85bb392c8`
+- `board.dtb` SHA-256 `b616f5ef33c5ac18dfe3ddf07f5f2a5d4128d00d3e8f5ebbbf7dcee039cc254e`
+- `boot/konos-mainline-probe.img` SHA-256 `40c0428fd3bbb91906fdf6086eaad82dc673fd7e920873e89a289cc4c8a39984`
 - `.config`: `CONFIG_BATTERY_QCOM_PM660_FG=y`, `CONFIG_QCOM_SPMI_RRADC=y`,
-  `CONFIG_POWER_SUPPLY=y`; `# CONFIG_CHARGER_QCOM_SMB2 is not set`,
-  `BLOCK/MMC/MODULES/DRM` unset.
+  `CONFIG_POWER_SUPPLY=y`, plus full Debian Trixie RAM requirements
+  (`CONFIG_CGROUPS=y`, `CONFIG_DEVTMPFS=y`, `CONFIG_UNIX=y`,
+  `CONFIG_UNIX98_PTYS=y`, `CONFIG_EPOLL=y`, `CONFIG_SECCOMP=y`,
+  `CONFIG_BPF_SYSCALL=y`, `CONFIG_NETDEVICES=y`);
+  `# CONFIG_CHARGER_QCOM_SMB2 is not set`, `BLOCK/MMC/MODULES/DRM/FB` unset.
 - `vmlinux` symbols: `fg_probe`, `rradc_probe` present; no `smb2_probe`.
-- DTB: `battery@4000` (FG, okay, monitored-battery), `adc@4500`
+- DTB: `battery@4000` (FG, okay, `monitored-battery`), `adc@4500`
   (RRADC, okay), `charger@1000` **disabled**, `simple-battery`
-  3150000 µAh / 3300000–4350000 µV, `gpio-reserved-ranges <8 4>`.
+  3150000 µAh / 3300000–4350000 µV / `device-chemistry = "lithium-ion"`,
+  `gpio-reserved-ranges <0x08 0x04>`.
 
-Offline tests: `python3 -m unittest discover -s tools/boot -k battery`
-(5 tests: config/DTS invariants, no-write source audit, diag syntax +
-read-only check, patch applies cleanly to pristine 6.12, DTB compiles
-with charger disabled). Full boot suite must remain green.
+Offline tests: `python3 -m unittest discover -s tools/boot -v`
+(20 tests: 17 pass, 3 skipped when `m3` paths absent; all 5 `test_battery`
+checks pass against local `m8` inputs, including clean patch application,
+DTB compilation with charger disabled, no-write source audit, Debian
+config checks, and `battery-diag.sh` NDJSON verification).
 
 **Physical verification: not performed in M8** (per task constraints).
-First-boot checklist for the supervised RAM boot: confirm
-`/sys/class/power_supply/qcom-battery/{capacity,voltage_now,current_now,temp}`
-track stock Android values, RRADC `in_usbin_i/v` responds to cable
-plug/unplug, and no charger-related dmesg writes occur.
+
+## 8. Supervised Hardware Validation & Power Monitoring Plan
+
+1. **Pre-boot stock baseline (ADB):** Capture stock `dumpsys battery`
+   and run `battery-diag.sh 5 3` under stock Android for like-for-like
+   baseline (SoC %, voltage, current sign, battery temp, charge counter).
+2. **Safe RAM-only boot (`fastboot boot`):** Enter bootloader with
+   USB `18d1:d00d:k` quirk set, verify `unlocked=yes` and `product` in
+   a single `fastboot` call, and boot `konos-mainline-probe.img` in RAM
+   only (`fastboot boot`, never `flash`/`erase`), keeping the 45 s
+   `konos-ram-fallback.service` active until SSH is verified.
+3. **Probe & safety check (`dmesg` + sysfs):** Confirm `qcom-pm660-fg`
+   and `qcom-spmi-rradc` probe cleanly, `pm660_charger` / SMB2 is absent
+   from `/sys/bus/platform/drivers/` and `dmesg`, Debian systemd + udev
+   start with 0 failed units, and `<8 4>` TLMM reservation holds.
+4. **Telemetry & IRQ validation:** Read
+   `/sys/class/power_supply/qcom-battery/{capacity,voltage_now,current_now,temp,status,temp_min,temp_max,temp_alert_min,temp_alert_max}`,
+   check `current_now` sign vs `status` (positive = `Charging`, negative
+   = `Discharging`), check RRADC `in_{current0,voltage0,temp0,temp2,temp3,resistance0}_raw`
+   (+ `_scale`/`_offset`, noting any `-EINVAL` from `fab_id`), and watch
+   `/proc/interrupts` for `soc-delta` increments during load/charge.
+5. **Power-draw & thermal soak:** Run `battery-diag.sh 10 30` (5 min)
+   across idle, CPU load, and USB-plug/unplug transitions (observing
+   RRADC `usbin_v`/`usbin_i` response without altering any charger
+   limits), log `voltage_now * current_now` + `temp` + TSENS zones,
+   then execute `ssh_reboot_android.sh` and confirm clean return to
+   stock Android ADB.
