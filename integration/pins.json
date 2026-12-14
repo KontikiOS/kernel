@@ -1,0 +1,90 @@
+{
+ "schema": 1,
+ "comment": "Everything the build consumes from outside git is pinned here by SHA-256. A mismatch is a hard error. Inputs are private (artifacts/ is gitignored); each entry lists where kbuild looks, in order. KONTIKI_INPUT_<NAME> (upper-case, '-' -> '_') overrides the search.",
+ "linux": {
+  "version": "6.12",
+  "kernelversion": "6.12.0",
+  "tarball": "linux-6.12.tar.xz",
+  "sha256": "b1a2562be56e42afb3f8489d4c2a7ac472ac23098f1ef1c1e40da601f54625eb",
+  "search": [
+   "artifacts/inputs/linux-6.12.tar.xz",
+   "../kernel/artifacts/analysis/m3/inputs/linux-6.12.tar.xz"
+  ]
+ },
+ "toolchain": {
+  "comment": "Directory with bin/ (clang, ld.lld, llvm-*, bc) and lib/ (libLLVM, libclang-cpp). A system toolchain on PATH is accepted only if the versions match.",
+  "clang_version": "23.1.5",
+  "lld_version": "23.1.5",
+  "search": [
+   "artifacts/inputs/llvm/usr",
+   "../kernel/artifacts/analysis/m3/inputs/llvm/usr"
+  ],
+  "required_tools": [
+   "clang",
+   "ld.lld",
+   "llvm-nm",
+   "llvm-objcopy",
+   "llvm-objdump",
+   "llvm-readelf",
+   "llvm-strip",
+   "llvm-ar",
+   "bc"
+  ]
+ },
+ "host_tools": [
+  "make",
+  "flex",
+  "bison",
+  "gzip",
+  "xz",
+  "cpio",
+  "patch",
+  "python3"
+ ],
+ "stock_boot": {
+  "comment": "Pinned stock boot.img geometry template for the legacy v0 packager; never flashed.",
+  "sha256": "bfb6f6e53c33ca32d488510dde49cc7be3fd5b6cf6bb78e3ededebf21782c1be",
+  "search": [
+   "artifacts/inputs/stock-geometry.img",
+   "../kernel/artifacts/analysis/m4/r5/stock-geometry.img"
+  ]
+ },
+ "initramfs": {
+  "trixie-r5-xz": {
+   "comment": "Hardware-proven Debian 13 bootstrap (r5): BusyBox + Dropbear + NCM gadget; switches into a Debian tmpfs root uploaded over SSH. Contains key material: never commit.",
+   "sha256": "50cd92a285c2ab304d12a61faa8059a7fd7dde2d064a381368562fd506781e80",
+   "format": "xz",
+   "search": [
+    "artifacts/inputs/initramfs-trixie-r5.cpio.xz",
+    "../kernel/artifacts/analysis/m3/trixie-device-ram-r5-xz/initramfs.cpio.xz"
+   ],
+   "must_contain": [
+    "init",
+    "bin/busybox",
+    "usr/sbin/dropbear",
+    "bin/start-ssh"
+   ],
+   "init_must_contain": [
+    "VERSION_CODENAME=trixie",
+    "/newroot/sbin/init",
+    "rootfs.sha256"
+   ]
+  }
+ },
+ "reproducible_build": {
+  "KBUILD_BUILD_TIMESTAMP": "Sun Nov 17 00:00:00 UTC 2024",
+  "KBUILD_BUILD_USER": "kontikios",
+  "KBUILD_BUILD_HOST": "ram-build",
+  "KBUILD_BUILD_VERSION": "1",
+  "LC_ALL": "C",
+  "TZ": "UTC"
+ },
+ "qemu_user": {
+  "comment": "qemu-aarch64-static (user mode) runs the cross-compiled lid_probe self-test; not a system emulator.",
+  "sha256": "5f121cfacc42941b514cd5050818c7ea4b70f2d65d4b44122da56a02fb731457",
+  "search": [
+   "artifacts/inputs/qemu-aarch64-static",
+   "../kernel/artifacts/analysis/m3/inputs/qemu-user/usr/bin/qemu-aarch64-static"
+  ]
+ }
+}

@@ -1,0 +1,189 @@
+{
+ "schema": 1,
+ "comment": "Single source of truth for what each RAM image contains. kbuild derives the config fragment order, patch set, DTS, cmdline and every post-build check from this file. Never hand-assemble a build outside kbuild.",
+ "policy": {
+  "forbid_config": {
+   "CONFIG_MODULES": "RAM-only images are monolithic",
+   "CONFIG_DRM": "no display driver is verified (E-Ink blocked)",
+   "CONFIG_FB": "no display driver is verified (E-Ink blocked)",
+   "CONFIG_PM_AUTOSLEEP": "SW_LID must never trigger automatic suspend",
+   "CONFIG_CHARGER_QCOM_SMB2": "active charging control is out of scope",
+   "CONFIG_MMC_TEST": "raw MMC write test harness",
+   "CONFIG_MMC_CRYPTO": "eMMC ICE crypto stays off",
+   "CONFIG_BLK_DEV_LOOP": "no loop devices over eMMC",
+   "CONFIG_PINCTRL_MSM_TLMM_DIAG": "TLMM MMIO diagnostic is opt-in per diagnostic build, never in a profile"
+  },
+  "forbid_cmdline": ["mmc_core.ro_guard", "systemd.restore_state=1"],
+  "storage_requires_config": ["CONFIG_MMC_RO_GUARD=y", "CONFIG_MMC_RO_GUARD_DEFAULT=y", "CONFIG_MMC_RO_GUARD_LOCKED=y"],
+  "no_storage_forbids_config": ["CONFIG_BLOCK", "CONFIG_MMC"],
+  "debian_required_config": [
+   "CONFIG_DEVTMPFS=y", "CONFIG_TMPFS=y", "CONFIG_UNIX=y", "CONFIG_UNIX98_PTYS=y", "CONFIG_CGROUPS=y",
+   "CONFIG_INOTIFY_USER=y", "CONFIG_SIGNALFD=y", "CONFIG_TIMERFD=y", "CONFIG_EPOLL=y", "CONFIG_FHANDLE=y",
+   "CONFIG_NET=y", "CONFIG_INET=y", "CONFIG_NETDEVICES=y", "CONFIG_PROC_FS=y", "CONFIG_SYSFS=y",
+   "CONFIG_NAMESPACES=y", "CONFIG_SECCOMP=y", "CONFIG_BINFMT_ELF=y", "CONFIG_BINFMT_SCRIPT=y",
+   "CONFIG_USB_CONFIGFS_NCM=y", "CONFIG_RD_XZ=y", "CONFIG_XZ_DEC_ARM64=y"
+  ],
+  "tlmm_reserved": "<0x08 0x04>",
+  "always_disabled_nodes": ["display-subsystem@c900000", "mmc@c084000", "gpu@5000000", "video-codec@cc00000", "charger@1000", "phy@c010000", "usb@c2f8800"]
+ },
+ "features": {
+  "debian-ram": {
+   "summary": "Debian 13 (trixie) systemd in a RAM root, USB NCM gadget, SSH. Implicit in every profile.",
+   "config": ["trixie-ram.config"],
+   "base": true,
+   "status": "VERIFIED_DEVICE"
+  },
+  "opp-thermal": {
+   "summary": "PM_OPP/qcom-rpmpd, CPUfreq, TSENS v2, PM660 VADC and thermal zones.",
+   "config": ["opp-thermal.config"],
+   "base": true,
+   "status": "VERIFIED_DEVICE",
+   "symbols": ["rpmpd_driver", "tsens_driver", "adc5_driver", "dt_cpufreq_platdrv"]
+  },
+  "lid": {
+   "owns_nodes": ["gpio-keys"],
+   "summary": "Hall cover sensor as EV_SW/SW_LID (gpio-keys, GPIO 105). Observed only; no wakeup, no autosleep.",
+   "requires": ["opp-thermal"],
+   "config": ["lid.config"],
+   "base": true,
+   "dt": ["frag-lid"],
+   "status": "VERIFIED_DEVICE",
+   "symbols": ["gpio_keys_device_driver"]
+  },
+  "peripherals": {
+   "owns_nodes": ["lm3630a@38", "pwrkey", "resin"],
+   "summary": "LM3630A frontlight (12.5 mA cap, dark at boot), Power/Back keys, power-button LED (PM660L LPG).",
+   "requires": ["lid"],
+   "config": ["peripherals.config"],
+   "dt": ["frag-frontlight", "frag-buttons-led"],
+   "patch_groups": ["frontlight"],
+   "cmdline": ["systemd.restore_state=0"],
+   "status": "VERIFIED_DEVICE",
+   "symbols": ["lm3630a_i2c_driver", "pm8941_pwrkey_driver", "lpg_driver"],
+   "checks": ["frontlight_safety"]
+  },
+  "emmc-ro": {
+   "owns_nodes": ["mmc@c0c4000"],
+   "summary": "Samsung DX68MB eMMC, HS400 enhanced strobe, fail-closed read-only guard (locked).",
+   "requires": ["opp-thermal", "lid"],
+   "config": ["emmc-ro.config"],
+   "config_overrides": {
+    "CONFIG_BLOCK": {"value": "y", "reason": "eMMC needs the block layer; the RO guard forces every MMC gendisk read-only"},
+    "CONFIG_MMC": {"value": "y", "reason": "eMMC support; guarded by CONFIG_MMC_RO_GUARD_LOCKED"},
+    "CONFIG_DEBUG_FS": {"value": "y", "reason": "opp-thermal needs debugfs for rpmpd/OPP inspection; the verified storage boot also ran with DEBUG_FS=y (M5-emmc-ro)"}
+   },
+   "dt": ["frag-emmc"],
+   "patch_groups": ["mmc-ro-guard"],
+   "cmdline": ["systemd.gpt_auto=0"],
+   "storage": true,
+   "status": "VERIFIED_DEVICE",
+   "symbols": ["sdhci_msm_driver", "mmc_ro_guard", "mmc_ro_guard_switch_allowed"],
+   "checks": ["emmc_fail_closed"]
+  },
+  "touchscreen": {
+   "owns_nodes": ["touchscreen@08"],
+   "summary": "FocalTech FT5436 on BLSP I2C4 (edt-ft5x06 + FT5436-specific probe).",
+   "requires": ["peripherals"],
+   "config": ["touchscreen.config"],
+   "dt": ["frag-touchscreen"],
+   "patch_groups": ["touchscreen"],
+   "status": "OFFLINE",
+   "symbols": ["edt_ft5x06_ts_driver"]
+  },
+  "battery": {
+   "owns_nodes": ["battery@4000"],
+   "summary": "Monitor-only PM660 fuel gauge + RRADC. The SMB2 charger driver is never built.",
+   "requires": ["peripherals"],
+   "config": ["battery.config"],
+   "dt": ["frag-battery"],
+   "patch_groups": ["battery"],
+   "status": "OFFLINE",
+   "symbols": ["fg_driver", "rradc_driver"],
+   "forbid_symbols": ["smb2_probe"],
+   "checks": ["battery_monitor_only"]
+  },
+  "wireless": {
+   "owns_nodes": ["remoteproc@4080000", "wifi@18800000", "bluetooth"],
+   "summary": "WCN3990 Wi-Fi (ath10k_snoc) and Bluetooth (hci_qca) via the modem remoteproc.",
+   "requires": ["peripherals"],
+   "config": ["wireless.config"],
+   "config_overrides": {
+    "CONFIG_SERIAL_MSM": {"value": "y", "reason": "Bluetooth HCI runs over BLSP2 UART1 (msm_serial); the console stays disabled (SERIAL_MSM_CONSOLE unset)"}
+   },
+   "dt": ["frag-wireless"],
+   "patch_groups": ["wireless"],
+   "status": "OFFLINE",
+   "symbols": ["ath10k_snoc_driver", "q6v5_driver"]
+  },
+  "audio": {
+   "owns_nodes": ["remoteproc@15700000", "audio-codec@34"],
+   "summary": "ADSP remoteproc, Q6 audio, Secondary MI2S and AW88194 mono speaker amplifier.",
+   "requires": ["peripherals"],
+   "config": ["audio.config"],
+   "dt": ["frag-audio"],
+   "patch_groups": ["audio"],
+   "status": "OFFLINE",
+   "symbols": ["adsp_driver", "aw88194_i2c_driver"]
+  },
+  "eink": {
+   "summary": "ED078KH4 E-Ink stack (TC358762 bridge, MAX17135 PMIC). BLOCKED: no K2-specific driver or timing exists.",
+   "requires": ["peripherals"],
+   "blocked": "No Kon-Tiki 2 panel/bridge driver, DSI mode, GPIO map or PMIC pre-flight policy is available; see docs/research/eink-driver-readiness.md",
+   "status": "BLOCKED"
+  }
+ },
+ "profiles": {
+  "recovery": {
+   "summary": "Preserved RAM-only control: all-line TLMM mask <0 114>, no optional hardware. Use to get back to a known-good state.",
+   "status": "VERIFIED_DEVICE",
+   "dts": "tools/boot/sdm636-onyx-kontiki2-review.dts",
+   "features": [],
+   "tlmm_reserved": "<0x00 0x72>"
+  },
+  "base": {
+   "summary": "Linux 6.12 + Debian 13, USB NCM/SSH, TLMM <8 4>, SW_LID, RPM power domains, thermal, VADC.",
+   "status": "VERIFIED_DEVICE",
+   "features": ["lid"]
+  },
+  "peripherals": {
+   "summary": "base + frontlight, Power/Back keys and power-button LED. No storage.",
+   "status": "VERIFIED_DEVICE",
+   "features": ["peripherals"]
+  },
+  "storage-ro": {
+   "summary": "base + read-only eMMC (HS400, RO guard locked). No peripherals.",
+   "status": "VERIFIED_DEVICE",
+   "features": ["emmc-ro"]
+  },
+  "integrated": {
+   "summary": "Every hardware-verified component together: peripherals + read-only eMMC. First combined image: needs the combined hardware run in docs/integration/HARDWARE_VALIDATION_RUNBOOK.md.",
+   "status": "COMPONENTS_VERIFIED",
+   "features": ["peripherals", "emmc-ro"]
+  },
+  "experimental-touchscreen": {
+   "summary": "peripherals + FT5436 touchscreen. No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["touchscreen"]
+  },
+  "experimental-battery": {
+   "summary": "peripherals + monitor-only fuel gauge/RRADC. No charger driver, no storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["battery"]
+  },
+  "experimental-wireless": {
+   "summary": "peripherals + WCN3990 Wi-Fi/Bluetooth. No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["wireless"]
+  },
+  "experimental-audio": {
+   "summary": "peripherals + ADSP/AW88194 speaker. No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["audio"]
+  },
+  "experimental-eink": {
+   "summary": "Placeholder: E-Ink is blocked until K2-specific evidence exists.",
+   "status": "BLOCKED",
+   "features": ["eink"]
+  }
+ }
+}

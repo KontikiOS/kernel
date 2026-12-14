@@ -1,0 +1,117 @@
+{
+ "schema": 1,
+ "comment": "Provenance of every component merged into develop. Heads were re-read with `git rev-parse` when develop was created and match the heads announced in the integration task.",
+ "base": {
+  "branch": "gpio-bringup",
+  "head": "7a98ac551abfe33d18c8e3e17489d390bf80601b",
+  "main": "3da17d03182154a709fd39f6fadf3eccd3e98f6c"
+ },
+ "not_integrated": [
+  {
+   "branch": "charger-bringup",
+   "reason": "Appeared during integration (2 commits on top of battery-bringup: monitor-only SMB2 mode with an experimental active-charging path). Active worktree owned by another agent; active charging control is out of scope, so it is neither merged nor modified. Integrate later through docs/integration/ADDING_DRIVERS.md.",
+   "head_observed": "691d48a5519750cc7790274ad9d3bea62d9d367d"
+  }
+ ],
+ "components": [
+  {
+   "component": "gpio-bringup",
+   "branch": "gpio-bringup",
+   "head": "7a98ac551abfe33d18c8e3e17489d390bf80601b",
+   "expected_head": "7a98ac5",
+   "delivers": [
+    "M4 TLMM <8 4>",
+    "SW_LID",
+    "M5 RPM power domains",
+    "thermal",
+    "VADC"
+   ],
+   "evidence": "VERIFIED_DEVICE",
+   "merge_commit": null
+  },
+  {
+   "component": "peripherals-bringup",
+   "branch": "peripherals-bringup",
+   "head": "2c16bf97d5da4667528324ddc6872590e0886c65",
+   "expected_head": "2c16bf9",
+   "delivers": [
+    "Power/Back keys",
+    "PM660L LPG LED",
+    "LM3630A frontlight 12.5 mA"
+   ],
+   "evidence": "VERIFIED_DEVICE",
+   "merge_commit": "14c653248667231a71fa91cdb9dd578ac08626da"
+  },
+  {
+   "component": "storage-bringup",
+   "branch": "storage-bringup",
+   "head": "1d6785c209bf41bfa3d1ee332dfdc8122c42815e",
+   "expected_head": "1d6785c",
+   "delivers": [
+    "eMMC HS400",
+    "MMC_RO_GUARD_LOCKED"
+   ],
+   "evidence": "VERIFIED_DEVICE",
+   "merge_commit": "cf6f81ddc003f9a38662dd1cb66507fa3301248e"
+  },
+  {
+   "component": "touchscreen-bringup",
+   "branch": "touchscreen-bringup",
+   "head": "f9d5fbc16cbb40244f9df15154d5dcd7bf1796cd",
+   "expected_head": "f9d5fbc",
+   "delivers": [
+    "FT5436 FT5436-specific init"
+   ],
+   "evidence": "OFFLINE (device probe blocker fixed offline, not re-tested)",
+   "merge_commit": "a42ef46c159f031560805d4a5036e8e55b6be7af"
+  },
+  {
+   "component": "battery-bringup",
+   "branch": "battery-bringup",
+   "head": "ef209dfae31e9d991322d8ec13e9399d903d1535",
+   "expected_head": "ef209df",
+   "delivers": [
+    "monitor-only PM660 FG",
+    "RRADC"
+   ],
+   "evidence": "OFFLINE",
+   "merge_commit": "5b7aa20934afa9b866eb5a8dd98caf2aac228a7a"
+  },
+  {
+   "component": "wireless-bringup",
+   "branch": "wireless-bringup",
+   "head": "bbbc5bb62f1993db7e90a4392ee7de47473be37b",
+   "expected_head": "bbbc5bb",
+   "delivers": [
+    "WCN3990 Wi-Fi",
+    "Bluetooth"
+   ],
+   "evidence": "OFFLINE",
+   "merge_commit": "c2be06454ca71089935af4306b0ec662d78a4612"
+  },
+  {
+   "component": "audio-bringup",
+   "branch": "audio-bringup",
+   "head": "0a705e26483037b64b85f18c4de84baaa973aa5f",
+   "expected_head": "0a705e2",
+   "delivers": [
+    "ADSP",
+    "Q6 audio",
+    "AW88194"
+   ],
+   "evidence": "OFFLINE",
+   "merge_commit": "eb7bf0d22140ce8de96489e93d58c5b3c583ae16"
+  },
+  {
+   "component": "eink-bringup",
+   "branch": "eink-bringup",
+   "head": "09d114c98f5c570306afcf3842210e3689202fe5",
+   "expected_head": "09d114c",
+   "delivers": [
+    "readiness research only"
+   ],
+   "evidence": "BLOCKED (no driver)",
+   "merge_commit": "1fd2eb4694271b6f8bfc5623652038cc5357b98b"
+  }
+ ]
+}

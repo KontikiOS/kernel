@@ -27,3 +27,4 @@ __pycache__/
 *.pem
 *.p12
 .env
+/build/

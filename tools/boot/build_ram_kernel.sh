@@ -4,6 +4,13 @@
 
 # Build only; this script never contacts the reader.
 set -euo pipefail
+# DEPRECATED: hand-assembled fragment lists produced kernels without trixie-ram.config (PID 1 rebooted).
+# Use tools/kbuild/kbuild.py; this script remains only to reproduce the historical M2-M6 builds.
+if [[ ${KONTIKI_LEGACY_BUILD:-} != 1 ]]; then
+    echo "build_ram_kernel.sh is deprecated: run 'python3 tools/kbuild/kbuild.py build <profile>'." >&2
+    echo "(set KONTIKI_LEGACY_BUILD=1 only to reproduce a historical build)" >&2
+    exit 2
+fi
 umask 077
 export LC_ALL=C TZ=UTC
 

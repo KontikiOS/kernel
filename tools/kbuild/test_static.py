@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 KontikiOS contributors
+"""Toolchain-free integration tests: profiles, config policy, patch series, DTS fragment lint."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import checks  # noqa: E402
+import dtsfrag  # noqa: E402
+import inputs  # noqa: E402
+import kconfig  # noqa: E402
+import patchset  # noqa: E402
+import profiles  # noqa: E402
+
+DOC = profiles.load()
+PLANS = profiles.plans(DOC)
+REPO = inputs.REPO
+
+
+class TestKconfig(unittest.TestCase):
+    def test_conflict_must_be_declared(self):
+        a = ('a', {'CONFIG_X': 'y'})
+        b = ('b', {'CONFIG_X': 'n'})
+        with self.assertRaises(kconfig.ConfigError):
+            kconfig.resolve([a, b])
+        vals, _ = kconfig.resolve([a, b], {'CONFIG_X': {'value': 'y', 'reason': 'test'}})
+        self.assertEqual(vals['CONFIG_X'], 'y')
+
+    def test_stale_override_rejected(self):
+        with self.assertRaises(kconfig.ConfigError):
+            kconfig.resolve([('a', {'CONFIG_X': 'y'})], {'CONFIG_X': {'value': 'y', 'reason': 'x'}})
+
+    def test_dropped_option_is_detected(self):
+        errs = kconfig.verify_final('CONFIG_A=y\n# CONFIG_B is not set\n', {'CONFIG_A': 'y', 'CONFIG_C': 'y', 'CONFIG_B': 'n'})
+        self.assertEqual(len(errs), 1)
+        self.assertIn('CONFIG_C', errs[0])
+
+    def test_real_fragment_conflicts_are_exactly_the_declared_ones(self):
+        got = {}
+        for n, p in PLANS.items():
+            _, conf = p.resolve_config()
+            got[n] = set(conf)
+        self.assertEqual(got['integrated'], {'CONFIG_BLOCK', 'CONFIG_MMC', 'CONFIG_DEBUG_FS'})
+        self.assertEqual(got['experimental-wireless'], {'CONFIG_SERIAL_MSM'})
+        self.assertEqual(got['base'], set())
+
+
+class TestProfiles(unittest.TestCase):
+    def test_every_profile_has_debian_ram_and_its_config(self):
+        for n, p in PLANS.items():
+            self.assertIn('debian-ram', p.features, n)
+            self.assertIn('trixie-ram.config', p.config_names, n)
+            vals, _ = p.resolve_config()
+            for sym, val in kconfig.parse_file(REPO / 'tools/boot/trixie-ram.config').items():
+                self.assertEqual(vals[sym], val, f'{n}: trixie-ram {sym}')
+
+    def test_opp_thermal_present_everywhere_but_recovery(self):
+        for n, p in PLANS.items():
+            if n == 'recovery':
+                continue
+            self.assertIn('opp-thermal.config', p.config_names, n)
+            self.assertEqual(p.resolve_config()[0]['CONFIG_QCOM_RPMPD'], 'y')
+
+    def test_integrated_contains_only_verified_components(self):
+        feats = set(PLANS['integrated'].features)
+        self.assertEqual(feats, {'debian-ram', 'opp-thermal', 'lid', 'peripherals', 'emmc-ro'})
+        for f in feats:
+            self.assertEqual(DOC['features'][f]['status'], 'VERIFIED_DEVICE', f)
+        self.assertEqual(set(PLANS['integrated'].patch_groups), {'core', 'frontlight', 'mmc-ro-guard'})
+
+    def test_experimental_profiles_never_enable_storage_or_charger(self):
+        for n, p in PLANS.items():
+            if n.startswith('experimental-'):
+                self.assertFalse(p.storage, n)
+                vals = p.resolve_config()[0]
+                self.assertEqual(vals.get('CONFIG_CHARGER_QCOM_SMB2', 'n'), 'n')
+                self.assertEqual(vals.get('CONFIG_MMC', 'n'), 'n')
+
+    def test_storage_profiles_are_fail_closed(self):
+        for n in ('storage-ro', 'integrated'):
+            vals = PLANS[n].resolve_config()[0]
+            for sym in ('CONFIG_MMC_RO_GUARD', 'CONFIG_MMC_RO_GUARD_DEFAULT', 'CONFIG_MMC_RO_GUARD_LOCKED'):
+                self.assertEqual(vals[sym], 'y', f'{n} {sym}')
+            self.assertEqual(vals['CONFIG_MMC_TEST'], 'n')
+            self.assertEqual(vals['CONFIG_MMC_CRYPTO'], 'n')
+            self.assertEqual(vals['CONFIG_MODULES'], 'n')
+            self.assertEqual(PLANS[n].cmdline_extra.count('systemd.gpt_auto=0'), 1)
+            self.assertFalse(any('ro_guard' in t for t in PLANS[n].cmdline_extra.split()))
+
+    def test_frontlight_profiles_boot_dark(self):
+        for n, p in PLANS.items():
+            if 'peripherals' in p.features:
+                self.assertIn('systemd.restore_state=0', p.cmdline_extra.split(), n)
+            self.assertEqual(p.resolve_config()[0].get('CONFIG_PM_AUTOSLEEP', 'n'), 'n')
+
+    def test_storage_never_without_guard_commandline_cannot_weaken(self):
+        bad = json.loads(json.dumps(DOC))
+        bad['features']['emmc-ro']['cmdline'] = ['mmc_core.ro_guard=0']
+        with self.assertRaises(profiles.ProfileError):
+            profiles.Plan('storage-ro', bad['profiles']['storage-ro'], bad).cmdline_extra
+
+    def test_policy_rejects_forbidden_and_unguarded_storage(self):
+        bad = json.loads(json.dumps(DOC))
+        bad['features']['emmc-ro']['config'] = ['emmc-ro.config', 'ssh-probe.config']
+        # a plan that sneaks storage in without the storage feature must fail
+        bad['features']['lid']['config'] = ['lid.config', 'emmc-ro.config']
+        with self.assertRaises((profiles.ProfileError, kconfig.ConfigError)):
+            profiles.Plan('base', bad['profiles']['base'], bad).resolve_config()
+
+    def test_e_ink_is_blocked_not_buildable(self):
+        self.assertTrue(PLANS['experimental-eink'].blocked)
+        import build
+        with self.assertRaises(profiles.Blocked):
+            build.lint(PLANS['experimental-eink'], DOC)
+
+    def test_all_other_profiles_lint_clean(self):
+        import build
+        for n, p in PLANS.items():
+            if not p.blocked:
+                build.lint(p, DOC)
+
+    def test_status_labels_are_honest(self):
+        for f in ('touchscreen', 'battery', 'wireless', 'audio'):
+            self.assertEqual(DOC['features'][f]['status'], 'OFFLINE')
+        self.assertEqual(DOC['features']['eink']['status'], 'BLOCKED')
+
+
+class TestPatchSeries(unittest.TestCase):
+    def test_series_is_consistent(self):
+        self.assertEqual(patchset.validate(), [])
+
+    def test_no_orphans_or_duplicate_numbers(self):
+        nums = [p['file'][:4] for p in patchset.load()['patches']]
+        self.assertEqual(len(nums), len(set(nums)))
+
+    def test_edited_patch_is_detected(self):
+        s = patchset.load()
+        s['patches'][0]['sha256'] = '0' * 64
+        self.assertTrue(any('sha256' in e for e in patchset.validate(s)))
+
+    def test_experimental_patches_not_in_integrated(self):
+        files = {p['file'] for p in patchset.select(PLANS['integrated'].patch_groups)}
+        self.assertEqual(len(files), 5)
+        for f in files:
+            self.assertNotRegex(f, 'touchscreen|power-supply|pd-mapper|wcn3990|gcc-sdm660|ASoC|adsp')
+
+    def test_mmc_guard_patch_keeps_its_fail_closed_primitives(self):
+        txt = (patchset.PATCH_DIR / '0004-mmc-add-fail-closed-read-only-guard.patch').read_text()
+        for needle in ('IS_ENABLED(CONFIG_MMC_RO_GUARD_LOCKED) || READ_ONCE(mmc_ro_guard)',
+                       'param_ops_bool_enable_only', 'config MMC_RO_GUARD_LOCKED', 'default y',
+                       'MMC_IOC_CMD', 'EXT_CSD_PART_CONFIG', 'mmc_ro_guard_mrq_allowed'):
+            self.assertIn(needle, txt, needle)
+
+    def test_backlight_current_patch_present(self):
+        txt = (patchset.PATCH_DIR / '0003-backlight-lm3630a-max-current.patch').read_text()
+        self.assertIn('led-max-microamp', txt)
+
+
+class TestDtsFragments(unittest.TestCase):
+    def test_every_profile_dts_is_collision_free(self):
+        for n, p in PLANS.items():
+            if p.blocked or 'dts' in p.spec:
+                continue
+            self.assertEqual(p.lint_dts(tempfile.gettempdir()), [], n)
+
+    def test_touchscreen_plus_audio_share_one_i2c4_definition(self):
+        t = profiles.DTS_DIR / '.lint-combo.dts'
+        t.write_text('#include "frag-touchscreen.dtsi"\n#include "frag-audio.dtsi"\n')
+        try:
+            self.assertEqual(dtsfrag.find_collisions(t), [])
+        finally:
+            t.unlink()
+
+    def test_duplicate_property_is_caught(self):
+        d = profiles.DTS_DIR
+        a, b, top = d / '.t-frag-a.dtsi', d / 'frag-zz-dup.dtsi', d / '.lint-dup.dts'
+        b.write_text('&blsp_i2c4 { clock-frequency = <400000>; };\n')
+        top.write_text('#include "bus-blsp-i2c4.dtsi"\n#include "frag-zz-dup.dtsi"\n')
+        try:
+            errs = dtsfrag.find_collisions(top)
+            self.assertTrue(any('clock-frequency' in e for e in errs), errs)
+        finally:
+            b.unlink(); top.unlink()
+
+    def test_fragments_do_not_define_rpm_regulators(self):
+        for f in profiles.DTS_DIR.glob('frag-*.dtsi'):
+            for kind, ctx, name, _ in dtsfrag.statements(f):
+                self.assertFalse(name == '&rpm_requests' or name.startswith('regulators-'), f.name)
+
+    def test_shared_rails_have_a_single_definition(self):
+        defs = {}
+        for f in profiles.DTS_DIR.glob('*.dtsi'):
+            for kind, ctx, name, label in dtsfrag.statements(f):
+                if label:
+                    defs.setdefault(label, []).append(f.name)
+        for label, files in defs.items():
+            self.assertEqual(len(files), 1, f'{label} defined in {files}')
+
+    def test_no_unverified_rail_in_always_on_sources(self):
+        for f in profiles.DTS_DIR.glob('frag-*.dtsi'):
+            text = f.read_text()
+            body = '\n'.join(l for l in text.splitlines() if not l.strip().startswith(('//', '*', '/*')))
+            for banned in ('regulator-always-on', 'regulator-boot-on', 'gpio-hog', 'wakeup-source'):
+                self.assertNotIn(banned, body, f'{f.name}: {banned}')
+
+    def test_frontlight_source_limits(self):
+        body = (profiles.DTS_DIR / 'frag-frontlight.dtsi').read_text()
+        self.assertEqual(body.count('led-max-microamp = <12500>;'), 2)
+        self.assertEqual(body.count('default-brightness = <0>;'), 2)
+        self.assertIn('vdd-supply = <&onyx_vsys>;', body)
+
+    def test_board_baseline_disables_everything_experimental(self):
+        board = (profiles.DTS_DIR / 'kontiki2-board.dtsi').read_text()
+        self.assertIn('gpio-reserved-ranges = <8 4>;', board)
+        for node in ('sdhc_1', 'sdhc_2', 'mdss', 'adreno_gpu', 'venus', 'remoteproc_mss', 'adsp_pil'):
+            self.assertIn(f'&{node} {{ status = "disabled"; }};', board)
+
+    def test_recovery_keeps_conservative_tlmm_mask(self):
+        review = (REPO / 'tools/boot/sdm636-onyx-kontiki2-review.dts').read_text()
+        self.assertIn('gpio-reserved-ranges = <0 114>;', review)
+
+    def test_regulator_rails_are_gated_by_feature_macros(self):
+        txt = (profiles.DTS_DIR / 'kontiki2-regulators.dtsi').read_text()
+        for macro in ('KONTIKI2_RAIL_EMMC', 'KONTIKI2_RAIL_TOUCH', 'KONTIKI2_RAIL_WIRELESS', 'KONTIKI2_RAIL_EINK_DSI'):
+            self.assertIn(macro, txt)
+        for frag, macro in (('frag-emmc', 'KONTIKI2_RAIL_EMMC'), ('frag-touchscreen', 'KONTIKI2_RAIL_TOUCH'),
+                            ('frag-wireless', 'KONTIKI2_RAIL_WIRELESS')):
+            self.assertIn(f'#define {macro}', (profiles.DTS_DIR / f'{frag}.dtsi').read_text())
+
+
+class TestBootImageCheck(unittest.TestCase):
+    def _img(self, cmdline):
+        h = bytearray(4096)
+        h[:8] = b'ANDROID!'
+        h[64:64 + len(cmdline)] = cmdline.encode()
+        return bytes(h)
+
+    def test_cmdline_must_match_plan(self):
+        sys.path.insert(0, str(profiles.BOOT))
+        import build_mainline_boot as bmb
+        base = bmb.MAINLINE_CMDLINE.decode()
+        p = PLANS['integrated']
+        ok = self._img(base + ' ' + p.cmdline_extra)
+        self.assertEqual(checks.boot_image(ok, p, base), [])
+        self.assertTrue(checks.boot_image(self._img(base), p, base))
+        self.assertTrue(checks.boot_image(self._img(base + ' ' + p.cmdline_extra + ' mmc_core.ro_guard=0'), p, base))
+
+
+class TestConfigGate(unittest.TestCase):
+    def _cfg(self, plan, drop=(), add=()):
+        vals, _ = plan.resolve_config()
+        vals = dict(vals)
+        for d in drop:
+            vals.pop(d, None)
+        vals.update(dict(add))
+        vals['CONFIG_RD_XZ'] = 'y'
+        vals['CONFIG_XZ_DEC_ARM64'] = 'y'
+        return kconfig.render(vals), vals
+
+    def test_integrated_passes(self):
+        txt, vals = self._cfg(PLANS['integrated'])
+        self.assertEqual(checks.config_checks(PLANS['integrated'], txt, DOC, vals), [])
+
+    def test_missing_trixie_options_fail(self):
+        txt, vals = self._cfg(PLANS['integrated'], drop=['CONFIG_DEVTMPFS', 'CONFIG_CGROUPS'])
+        errs = checks.config_checks(PLANS['integrated'], txt, DOC, {**vals, 'CONFIG_DEVTMPFS': 'y'})
+        self.assertTrue(any('DEVTMPFS' in e for e in errs))
+        self.assertTrue(any('CGROUPS' in e for e in errs))
+
+    def test_weakened_guard_fails(self):
+        txt, vals = self._cfg(PLANS['integrated'], add=[('CONFIG_MMC_RO_GUARD_LOCKED', 'n')])
+        self.assertTrue(checks.config_checks(PLANS['integrated'], txt, DOC, vals))
+
+    def test_forbidden_options_fail(self):
+        for sym in ('CONFIG_PM_AUTOSLEEP', 'CONFIG_CHARGER_QCOM_SMB2', 'CONFIG_MODULES', 'CONFIG_DRM'):
+            txt, vals = self._cfg(PLANS['integrated'], add=[(sym, 'y')])
+            self.assertTrue(any(sym in e for e in checks.config_checks(PLANS['integrated'], txt, DOC, vals)), sym)
+
+    def test_storage_in_non_storage_profile_fails(self):
+        txt, vals = self._cfg(PLANS['peripherals'], add=[('CONFIG_MMC', 'y')])
+        self.assertTrue(checks.config_checks(PLANS['peripherals'], txt, DOC, vals))
+
+
+class TestLegacyBuildScript(unittest.TestCase):
+    def test_refuses_without_opt_in(self):
+        import os, subprocess
+        env = {k: v for k, v in os.environ.items() if k != 'KONTIKI_LEGACY_BUILD'}
+        r = subprocess.run(['bash', str(REPO / 'tools' / 'boot' / 'build_ram_kernel.sh')],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 2, r.stderr)
+if __name__ == '__main__':
+    unittest.main()
