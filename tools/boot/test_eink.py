@@ -232,7 +232,7 @@ class TestDriverPatchInvariants(unittest.TestCase):
         self.assertIn('devm_gpiod_get_optional(dev, "pmic-vcom-ctrl", GPIOD_OUT_LOW)', self.src)
 
     def test_dsi_post_disable_patch_is_series(self):
-        patch = (PATCH_DIR / '0016-drm-msm-dsi-post-disable-only-powered.patch').read_text()
+        patch = (PATCH_DIR / '0017-drm-msm-dsi-post-disable-only-powered.patch').read_text()
         self.assertIn('bool link_powered;', patch)
         self.assertIn('if (!msm_dsi->link_powered)', patch)
         self.assertIn('link_powered = false;', patch)

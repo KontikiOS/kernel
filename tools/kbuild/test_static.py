@@ -276,7 +276,7 @@ class TestDtsFragments(unittest.TestCase):
         self.assertNotRegex(body, r'onyx,expected-vcom-dvr\s*=')
         self.assertNotIn('qcom,cmd-rgb-swap-grb;', body)
         self.assertNotIn('regulator-always-on', body)
-        self.assertEqual(body.count('status = "okay";'), 5)
+        self.assertEqual(body.count('status = "okay";'), 4)
         self.assertIn('pmic-wakeup-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;', body)
         self.assertIn('pmic-vcom-ctrl-gpios = <&tlmm 106 GPIO_ACTIVE_HIGH>;', body)
 
