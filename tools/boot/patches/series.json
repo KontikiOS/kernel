@@ -1,0 +1,135 @@
+{
+ "schema": 1,
+ "strip": 1,
+ "fuzz": 0,
+ "comment": "Application order is the array order; filenames are unique and sorted. A patch is applied iff one of its groups is selected by the profile's features. Edit a patch => update sha256 here in the same commit.",
+ "patches": [
+  {
+   "file": "0000-arm64-cpufeature-ng-mappings-to-data.patch",
+   "sha256": "5bb1530186df451f7b0007d770aaedbe1a45ec4752e17b960da715d5f42aef40",
+   "groups": [
+    "core"
+   ],
+   "source": "upstream torvalds/linux 363cd2b81cfd (stable 6.9.x; required for any 6.12 RAM boot)",
+   "evidence": "upstream"
+  },
+  {
+   "file": "0001-pinctrl-msm-tlmm-diag.patch",
+   "sha256": "0719e9dfb7fc145ab384a9e3415a253493bdcf9ab3819ce8112d1732566f3fa2",
+   "groups": [
+    "core"
+   ],
+   "source": "gpio-bringup@804f523 (opt-in diagnostic, CONFIG_PINCTRL_MSM_TLMM_DIAG stays off)",
+   "evidence": "VERIFIED_DEVICE"
+  },
+  {
+   "file": "0002-backlight-lm3630a-vdd-supply.patch",
+   "sha256": "59cd08bbae9d10fc1237c45af01974c927f0b8c9b117185b4461fa0614cef8cb",
+   "groups": [
+    "frontlight"
+   ],
+   "source": "peripherals-bringup@fbf927f",
+   "evidence": "VERIFIED_DEVICE"
+  },
+  {
+   "file": "0003-backlight-lm3630a-max-current.patch",
+   "sha256": "91e5f3de6225aa9f660ddaf6c33e4dea16abfefa879f546995c76bcd28a3b95d",
+   "groups": [
+    "frontlight"
+   ],
+   "source": "peripherals-bringup@2c16bf9 (led-max-microamp, 12.5 mA)",
+   "evidence": "VERIFIED_DEVICE"
+  },
+  {
+   "file": "0004-mmc-add-fail-closed-read-only-guard.patch",
+   "sha256": "e93311028f1c4f50a702b7e7110d2cb9fad702df4dc8ffa06c6f08d272e04c96",
+   "groups": [
+    "mmc-ro-guard"
+   ],
+   "source": "storage-bringup@26e1574",
+   "evidence": "VERIFIED_DEVICE"
+  },
+  {
+   "file": "0005-touchscreen-edt-ft5x06-ft5436.patch",
+   "sha256": "66a9dfd63d79892379e52b4e3d29777131fb5bb01cf2e2bc28794eb0a2d3b826",
+   "groups": [
+    "touchscreen"
+   ],
+   "source": "touchscreen-bringup@f9d5fbc",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0006-power-supply-qcom-pm660-fg-monitor.patch",
+   "sha256": "6886673f42c5513d8dcdd8e1032ade6c7e1c59d086a85a93f1ac0841952e615b",
+   "groups": [
+    "battery"
+   ],
+   "source": "battery-bringup@ef209df",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0007-soc-qcom-pd-mapper-add-sdm630-sdm636-support.patch",
+   "sha256": "c2405d454a83be63c7686c559ab9bfae77c2f5b02ff0c97c44aad08d3a8d4309",
+   "groups": [
+    "wireless",
+    "audio"
+   ],
+   "source": "wireless-bringup@ec298b4 == audio-bringup@e773871 (identical content; hunk offsets regenerated)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0008-arm64-dts-qcom-sdm630-add-wcn3990-wifi-node.patch",
+   "sha256": "894384d5fe33393cfed2d33f813f6a06cbec16cf813b41e246d3e0130fdc23fc",
+   "groups": [
+    "wireless"
+   ],
+   "source": "wireless-bringup@ec298b4",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0009-clk-qcom-gcc-sdm660-add-lpass-cdsp-vote-clocks-and-gdscs.patch",
+   "sha256": "f07a2a838b2ab2cd911c5f63077fbf8a9f71269dc9ba7383f082d94008ebff00",
+   "groups": [
+    "audio"
+   ],
+   "source": "audio-bringup@e773871",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0010-arm64-dts-qcom-sdm630-add-adsp-pd-and-lpass-smmu-clocks.patch",
+   "sha256": "feaa4bef00fe16f7397ee556825e1f3d7a89192da5a527830aaee63f30d0daac",
+   "groups": [
+    "audio"
+   ],
+   "source": "audio-bringup@e773871",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0011-ASoC-qcom-qdsp6-fix-adsp-clock-retry-and-format-cleanup.patch",
+   "sha256": "2a082c3935fc8ff62a6cf8fa5600c06f982860b3255a68556c6ff6228e34d4f2",
+   "groups": [
+    "audio"
+   ],
+   "source": "audio-bringup@e773871",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0012-ASoC-qcom-sm8250-add-sdm660-and-secondary-mi2s-support.patch",
+   "sha256": "f49c5b5fcb1e459484338776484e4463dc90e378c2370ed335110b9ea8569162",
+   "groups": [
+    "audio"
+   ],
+   "source": "audio-bringup@e773871",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0013-ASoC-codecs-add-aw88194-smart-amplifier.patch",
+   "sha256": "75e583e0a2d585939d52ea7702009407fe24decde0f4ad5f35f6ce5bb10492a5",
+   "groups": [
+    "audio"
+   ],
+   "source": "audio-bringup@e773871",
+   "evidence": "OFFLINE"
+  }
+ ]
+}
