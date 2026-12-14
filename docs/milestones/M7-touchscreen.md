@@ -70,25 +70,22 @@ no `VERIFIED_DEVICE` results (no physical device was used).
   firmware-update dependency. The stock firmware blob is never
   loaded here.
 
-## Offline build and checks
+## Offline build and device probe (`VERIFIED_DEVICE` blocker)
 Apply `tools/boot/patches/0001-touchscreen-edt-ft5x06-ft5436.patch`
 to a private Linux 6.12 source copy with the existing ARM64
-early-BSS fix. With LLVM and `bc` on `PATH`, use the pinned r5
-`stock-geometry.img` as the packaging template (not a raw factory
-partition dump):
+early-BSS fix. Include `tools/boot/trixie-ram.config` and
+`opp-thermal.config` alongside `tools/boot/touchscreen.config` when
+building with `initramfs.cpio.xz`:
 ```bash
 BOARD_DTS=tools/boot/sdm636-onyx-kontiki2-touchscreen.dts \
   bash tools/boot/build_ram_kernel.sh "$PATCHED_LINUX" "$STOCK_GEOMETRY" \
-  "$INITRAMFS" "$NEW_OUT" tools/boot/touchscreen.config
+  "$INITRAMFS" "$NEW_OUT" tools/boot/trixie-ram.config \
+  opp-thermal.config tools/boot/touchscreen.config
 python3 -m unittest discover -s tools/boot -v
 ```
-The offline build produced a RAM-only `boot.img`-style image with
-`CONFIG_TOUCHSCREEN_EDT_FT5X06=y`, `CONFIG_INPUT_TOUCHSCREEN=y`,
-`CONFIG_I2C_QUP=y`, `CONFIG_REGMAP_I2C=y`, and
-`BLOCK`/`MMC`/`MODULES`/`DRM`/`FB` all unset; the DTB contains
-`touchscreen@08` (`focaltech,ft5436`, size 1872x1404) on
-`i2c@c178000`. The offline test checks the DTB, the `<8 4>` TLMM
-reservation, disabled storage/display nodes, and patch
-applicability when local inputs are available. No device test was
-run; all hardware behaviour above remains `UNKNOWN` until an
-authorized RAM-only `fastboot boot` check.
+- **Rebuilt Debian RAM image (`build-trixie/boot/konos-mainline-probe.img`, SHA-256 `c5ab8069601c556a8abf25af53b9564ce1acd83ac7dde85ab7ef136a9b95b4b3`):**
+  - Booted cleanly via `fastboot boot` to Debian 13.8 systemd (`0` failed units).
+  - `c178000.i2c` (`i2c-0`), `ts_vcc` (`pm660l_l3` 3.0 V / TLMM 61), `ts_vdd` (`pm660_l11` 1.8 V / TLMM 62), `reset` (TLMM 66), and `irq` (TLMM 67) instantiated without regulator/GPIO errors.
+  - **Blocker (`VERIFIED_DEVICE`):** `edt_ft5x06 0-0008: touchscreen probe failed` in `edt_ft5x06_ts_identify()` after a single `i2c_qup` IRQ (`GICv3 130`, `count = 1`), leaving `/proc/bus/input/devices` empty and releasing `ts_vcc`/`ts_vdd`.
+  - A secondary DTB-only check adding `i2c4_default` `bias-pull-up` (`12 mA`, matching `factory.dts`) and `clock-frequency = <100000>` produced the identical failure (`edt_ft5x06 0-0008: touchscreen probe failed`, `i2c_qup` count = `1`).
+  - **Next step:** Instrument the exact `-errno` returned by `regmap_bulk_read(0xBB)` and/or add the stock `0x55 0xaa` / `0xA3` init sequence (and check whether `fts_ts` probes `0x08` directly or switches/scans `0x38`). Cleanly returned to stock Android `13752`.
