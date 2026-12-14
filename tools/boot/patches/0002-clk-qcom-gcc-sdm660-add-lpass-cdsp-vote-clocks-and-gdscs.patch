@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Sun, 13 Dec 2026 15:40:00 +0100
+Subject: [PATCH 2/7] clk: qcom: gcc-sdm660: add LPASS/CDSP vote clocks and GDSCs
+
+Backport upstream SDM660 GCC LPASS/CDSP SMMU vote clocks and GDSCs
+(upstream commits ab6d91d141a8 and d9f1c08cf264) to Linux 6.12.0.
+Required by lpass_smmu@5100000 for ADSP q6asmdai DMA mappings.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+diff --git a/include/dt-bindings/clock/qcom,gcc-sdm660.h b/include/dt-bindings/clock/qcom,gcc-sdm660.h
+index 1234567890ab..abcdef012345 100644
+--- a/include/dt-bindings/clock/qcom,gcc-sdm660.h
++++ b/include/dt-bindings/clock/qcom,gcc-sdm660.h
+@@ -138,10 +138,16 @@
+ #define GCC_UFS_UNIPRO_CORE_HW_CTL_CLK		128
+ #define GCC_RX0_USB2_CLKREF_CLK			129
+ #define GCC_RX1_USB2_CLKREF_CLK			130
++#define GCC_HLOS1_VOTE_LPASS_ADSP_SMMU_CLK	131
++#define GCC_HLOS1_VOTE_TURING_ADSP_SMMU_CLK	132
++#define GCC_HLOS2_VOTE_TURING_ADSP_SMMU_CLK	133
+ 
+ #define PCIE_0_GDSC	0
+ #define UFS_GDSC	1
+ #define USB_30_GDSC	2
++#define HLOS1_VOTE_TURING_ADSP_GDSC 3
++#define HLOS2_VOTE_TURING_ADSP_GDSC 4
++#define HLOS1_VOTE_LPASS_ADSP_GDSC 5
+ 
+ #define GCC_QUSB2PHY_PRIM_BCR		0
+ #define GCC_QUSB2PHY_SEC_BCR		1
+diff --git a/drivers/clk/qcom/gcc-sdm660.c b/drivers/clk/qcom/gcc-sdm660.c
+index 1234567890ab..abcdef012345 100644
+--- a/drivers/clk/qcom/gcc-sdm660.c
++++ b/drivers/clk/qcom/gcc-sdm660.c
+@@ -2247,6 +2247,45 @@
+ 	},
+ };
+ 
++static struct clk_branch hlos1_vote_lpass_adsp_smmu_clk = {
++	.halt_reg = 0x7d014,
++	.halt_check = BRANCH_VOTED,
++	.clkr = {
++		.enable_reg = 0x7d014,
++		.enable_mask = BIT(0),
++		.hw.init = &(struct clk_init_data){
++			.name = "hlos1_vote_lpass_adsp_smmu_clk",
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
++static struct clk_branch hlos1_vote_turing_adsp_smmu_clk = {
++	.halt_reg = 0x7d048,
++	.halt_check = BRANCH_VOTED,
++	.clkr = {
++		.enable_reg = 0x7d048,
++		.enable_mask = BIT(0),
++		.hw.init = &(struct clk_init_data){
++			.name = "hlos1_vote_turing_adsp_smmu_clk",
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
++static struct clk_branch hlos2_vote_turing_adsp_smmu_clk = {
++	.halt_reg = 0x7e048,
++	.halt_check = BRANCH_VOTED,
++	.clkr = {
++		.enable_reg = 0x7e048,
++		.enable_mask = BIT(0),
++		.hw.init = &(struct clk_init_data){
++			.name = "hlos2_vote_turing_adsp_smmu_clk",
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
+ static struct gdsc ufs_gdsc = {
+ 	.gdscr = 0x75004,
+ 	.gds_hw_ctrl = 0x0,
+@@ -2272,6 +2311,33 @@
+ 	.gds_hw_ctrl = 0x0,
+ 	.pd = {
+ 		.name = "pcie_0_gdsc",
++	},
++	.pwrsts = PWRSTS_OFF_ON,
++	.flags = VOTABLE,
++};
++
++static struct gdsc hlos1_vote_turing_adsp_gdsc = {
++	.gdscr = 0x7d04c,
++	.pd = {
++		.name = "hlos1_vote_turing_adsp_gdsc",
++	},
++	.pwrsts = PWRSTS_OFF_ON,
++	.flags = VOTABLE,
++};
++
++static struct gdsc hlos2_vote_turing_adsp_gdsc = {
++	.gdscr = 0x7e04c,
++	.pd = {
++		.name = "hlos2_vote_turing_adsp_gdsc",
++	},
++	.pwrsts = PWRSTS_OFF_ON,
++	.flags = VOTABLE,
++};
++
++static struct gdsc hlos1_vote_lpass_adsp_gdsc = {
++	.gdscr = 0x7d034,
++	.pd = {
++		.name = "hlos1_vote_lpass_adsp_gdsc",
+ 	},
+ 	.pwrsts = PWRSTS_OFF_ON,
+ 	.flags = VOTABLE,
+@@ -2409,12 +2475,18 @@
+ 	[USB30_MASTER_CLK_SRC] = &usb30_master_clk_src.clkr,
+ 	[USB30_MOCK_UTMI_CLK_SRC] = &usb30_mock_utmi_clk_src.clkr,
+ 	[USB3_PHY_AUX_CLK_SRC] = &usb3_phy_aux_clk_src.clkr,
++	[GCC_HLOS1_VOTE_LPASS_ADSP_SMMU_CLK] = &hlos1_vote_lpass_adsp_smmu_clk.clkr,
++	[GCC_HLOS1_VOTE_TURING_ADSP_SMMU_CLK] = &hlos1_vote_turing_adsp_smmu_clk.clkr,
++	[GCC_HLOS2_VOTE_TURING_ADSP_SMMU_CLK] = &hlos2_vote_turing_adsp_smmu_clk.clkr,
+ };
+ 
+ static struct gdsc *gcc_sdm660_gdscs[] = {
+ 	[UFS_GDSC] = &ufs_gdsc,
+ 	[USB_30_GDSC] = &usb_30_gdsc,
+ 	[PCIE_0_GDSC] = &pcie_0_gdsc,
++	[HLOS1_VOTE_TURING_ADSP_GDSC] = &hlos1_vote_turing_adsp_gdsc,
++	[HLOS2_VOTE_TURING_ADSP_GDSC] = &hlos2_vote_turing_adsp_gdsc,
++	[HLOS1_VOTE_LPASS_ADSP_GDSC] = &hlos1_vote_lpass_adsp_gdsc,
+ };
+ 
+ static const struct qcom_reset_map gcc_sdm660_resets[] = {
+-- 
+2.47.0
