@@ -20,7 +20,7 @@ that does not use it, and must never be `regulator-always-on` / `regulator-boot-
 |---|---|---|---|---|
 | `vph_pwr` | fixed | - | all PMIC supplies | always-on, board input |
 | `pm660l_s2` | `vreg_s2b_1p05` | 1.05 V | parent of pm660l l1/l9/l10 and pm660 l5 | `VERIFIED_DEVICE` |
-| `pm660l_l1` | `vreg_l1b_0p925` | 0.80-0.925 V | USB QUSB2 PHY `vdd` | `VERIFIED_DEVICE` |
+| `pm660l_l1` | `vreg_l1b_0p925` | 0.80-0.925 V (0.88-0.925 V with `KONTIKI2_RAIL_EINK_DSI`) | USB QUSB2 PHY `vdd`; E-Ink DSI PHY `vcca` when EINK_DSI is defined | `VERIFIED_DEVICE` / `VERIFIED_SOURCE` |
 | `pm660l_l7` | `vreg_l7b_3p125` | 2.70-3.125 V | USB QUSB2 PHY `vdda-phy-dpdm` | `VERIFIED_DEVICE` |
 | `pm660l_bob` | `vreg_bob` | 3.3-3.6 V | parent of pm660l l3/l4/l7, pm660 l15-l19 | only wireless keeps it always-on |
 | `pm660_s4` | `vreg_s4a_2p04` | 1.805-2.04 V | parent of pm660 l8-l14 | always-on |
@@ -55,11 +55,12 @@ and must be sequenced **after** the frontlight consumer logic has been reviewed:
 
 ## Shared-rail hazards that the integration encodes
 
-1. **`pm660_l6` / `pm660_s5`: wireless vs E-Ink DSI.** Wireless and DSI0 share the rail.
-   When both exist, the s5 floor rises from 1.224 V to 1.328 V (Note Air value), to keep
-   DSI PLL margin when the radio rail drops. This is already wired: defining
-   `KONTIKI2_RAIL_EINK_DSI` in the future E-Ink fragment switches it
-   (`test_dtb.py::test_eink_dsi_raises_the_shared_s5_floor`).
+1. **`pm660_l6` / `pm660_s5` / `pm660l_l1`: wireless vs E-Ink DSI.** Wireless and
+   DSI0 share l6/s5, and the DSI PHY `vcca` (factory `vdda-0p9`) shares l1b with the
+   USB QUSB2 PHY. When E-Ink is selected, defining `KONTIKI2_RAIL_EINK_DSI` raises the
+   s5 floor from 1.224 V to 1.328 V (Note Air value, DSI PLL margin when the radio rail
+   drops) and the l1b floor from 0.80 V to the factory 0.88 V (the mainline 14nm PHY
+   only load-votes; at 0.80 V it failed to lock and over-drove the panel on NA1).
 2. **`pm660_l11`: touchscreen VDD vs E-Ink `vdd1v8`.** One definition, never always-on,
    constraints identical for both users. Do not narrow its range for one consumer.
 3. **`onyx-vsys`: frontlight vs E-Ink `vddio` vs camera.** See above.

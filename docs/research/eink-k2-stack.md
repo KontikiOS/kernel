@@ -6,6 +6,21 @@ the device**. The previous decision in [eink-driver-readiness.md](eink-driver-re
 `hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md`, which recovered the
 `timing_index = 3` TC358762 table and the waveform header/checksum semantics.
 
+## Independent audit update
+
+The independent audit in [`EINK_INDEPENDENT_AUDIT.md`](../../EINK_INDEPENDENT_AUDIT.md)
+found and fixed fail-closed gaps before any hardware run: enable now refuses
+without a successfully prepared bridge and enabled link clocks at the expected
+rates; a missing MAX17135 power-good is always fatal; PMIC pre-flight logs all
+read-only fields before refusing; rails-off must be confirmed (with backstop
+retry); cleanup/shutdown turn both HV and bridge off; MAX17135 wakeup/VCOM_CTRL
+pins are owned low; the DSI PHY l1 supply floor is raised to the factory 0.88 V
+under `KONTIKI2_RAIL_EINK_DSI`; MSM DSI post_disable only undoes a successful
+pre_enable (patch 0016); and the host WBF/SEPDC tools verify the header CRC-32,
+refuse corrupt extracts, map grayscale to the panel's 16 levels (0..30, even),
+and report sign-correct transition-weighted DC sums. Still `OFFLINE` — none of
+this has been run on the device; see the updated runbook and audit report.
+
 ## What is in the profile
 
 `experimental-eink` = `peripherals` + feature `eink` (no storage). Building it
