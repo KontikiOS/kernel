@@ -34,8 +34,9 @@ file is an error, and a patch edited without updating the series fails the lint.
 
 1. **Static lint** - profile resolution; config fragments parse and any conflicting symbol must be
    declared in `config_overrides` with a reason (a stale override is also an error); policy bans
-   (`MODULES`, `DRM`, `FB`, `PM_AUTOSLEEP`, `CHARGER_QCOM_SMB2`, `MMC_TEST`, `MMC_CRYPTO`, `BLK_DEV_LOOP`,
-   TLMM diag); storage coherence; forbidden command-line tokens; DTS fragment collision lint;
+   (`MODULES`, `DRM`, `FB`, `PM_AUTOSLEEP`, `CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL`, `MMC_TEST`,
+   `MMC_CRYPTO`, `BLK_DEV_LOOP`, TLMM diag) plus the feature-scoped SMB2 rule
+   (`CHARGER_QCOM_SMB2` only in `charging-monitor`); storage coherence; forbidden command-line tokens; DTS fragment collision lint;
    patch series integrity. `BLOCKED` profiles stop here.
 2. **Inputs** - hashes, toolchain versions, host tools; the initramfs must contain the Debian hand-off
    (`init` verifying `VERSION_CODENAME=trixie` and `/newroot/sbin/init`, BusyBox, Dropbear).

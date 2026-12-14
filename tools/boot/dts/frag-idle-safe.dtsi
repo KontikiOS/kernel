@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// SAFE STAGE cpu idle + PM660 RTC (M9, OFFLINE only).
+// Retention-only PSCI cpuidle: upstream sdm630.dtsi lists five states
+// per CPU (2 CPU + 3 cluster); this fragment exposes only the first
+// CPU retention state per cluster (psci-suspend-param 0x40000002), so
+// no power-collapse (0x40000003) or cluster (0x400000F2/F3/F4) state
+// can be entered until the M9 hardware runbook passes on device.
+// DT labels: CPU0..3 = cpu@100..103 (perf), CPU4..7 = cpu@0..3 (pwr).
+//
+// No wakeup-source anywhere: SUSPEND stays off (idle.config), so the
+// property would only publish wakeup capability in sysfs, and policy
+// forbids unverified wakeup-sources. PON Power/Back keys and the
+// TLMM105 SW_LID come from frag-buttons-led/frag-lid unchanged; the
+// rtc-pm8xxx driver calls device_init_wakeup() itself at probe.
+// Touchscreen wakeup stays absent (edt-ft5x06 has no enable_irq_wake
+// hook in 6.12).
+&CPU0 { cpu-idle-states = <&PERF_CPU_SLEEP_0>; };
+&CPU1 { cpu-idle-states = <&PERF_CPU_SLEEP_0>; };
+&CPU2 { cpu-idle-states = <&PERF_CPU_SLEEP_0>; };
+&CPU3 { cpu-idle-states = <&PERF_CPU_SLEEP_0>; };
+&CPU4 { cpu-idle-states = <&PWR_CPU_SLEEP_0>; };
+&CPU5 { cpu-idle-states = <&PWR_CPU_SLEEP_0>; };
+&CPU6 { cpu-idle-states = <&PWR_CPU_SLEEP_0>; };
+&CPU7 { cpu-idle-states = <&PWR_CPU_SLEEP_0>; };
+
+&spmi_bus {
+	pmic@0 {
+		rtc@6000 {
+			status = "okay";
+		};
+	};
+};

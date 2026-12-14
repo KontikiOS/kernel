@@ -19,14 +19,23 @@ without the Debian prerequisites impossible.
 | `experimental-wireless` | peripherals + WCN3990 Wi-Fi/BT | `EXPERIMENTAL` | needs modem firmware |
 | `experimental-audio` | peripherals + ADSP + AW88194 | `EXPERIMENTAL` | needs ADSP firmware |
 | `experimental-eink` | - | `BLOCKED` | refuses to build: no K2 panel/bridge driver or timing exists |
+| `charging-monitor` | peripherals + battery + monitor-only SMB2 | `EXPERIMENTAL` | the only profile that may build `CHARGER_QCOM_SMB2`; active control compiled out everywhere |
+| `idle-safe` | peripherals + battery + retention-only cpuidle + RTC | `EXPERIMENTAL` | no suspend, no deep idle states, no wakeup-source |
 
 Experimental profiles extend `peripherals`, not `integrated`: they carry no eMMC, so an
 unproven driver can never share an image with storage. Experimental drivers are
 **not** in `integrated`: neither their config, their kernel patches nor their DT nodes.
 
-## Not integrated
+## Charger / idle profiles
 
-`charger-bringup` appeared while integration was running (SMB2 monitor mode plus an experimental
-active-charging path). It belongs to another agent, is not merged, and active charging control
-stays out of scope. Integrate it later with [ADDING_DRIVERS.md](ADDING_DRIVERS.md); the
-`CHARGER_QCOM_SMB2` policy ban would have to be lifted explicitly and justified there.
+`charging-monitor` is the sole exception to the SMB2 ban, and it is
+feature-scoped rather than profile-name-scoped: `profiles.py` and
+`checks.config_checks` allow `CONFIG_CHARGER_QCOM_SMB2=y` only when the
+`charger-monitor` feature is selected, require it there, forbid
+`CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL` in every profile, and pair
+the DT node with the config (`cross_checks`). The DT carries
+`qcom,monitor-only` and never `qcom,active-charging-experimental`
+(`checks.charging_monitor_only`, with negative controls). `idle-safe`
+similarly encodes its invariant in the compiled DTB: exactly one
+retention idle state (PSCI `0x40000002`) per CPU
+(`checks.idle_retention_only`).

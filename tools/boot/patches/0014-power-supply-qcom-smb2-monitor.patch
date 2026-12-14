@@ -1,0 +1,246 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] power: supply: qcom: add monitor-only mode to SMB2 charger
+
+Add a default monitor-only mode to the upstream SMB2 charger driver
+(qcom,pm660-charger / qcom,pmi8998-charger) for Kon-Tiki 2 (PM660):
+
+- without qcom,active-charging-experimental the driver probes
+  read-only: no smb2_init_hw() init sequence, no float-voltage
+  write, no APSD rerun / input-current-limit writes from the
+  status-change work, no watchdog petting, and no power_supply
+  setters (CURRENT_MAX stays readable via ICL_STATUS);
+- reported read-only: online, status, health (now evaluated as a
+  bitmask instead of an exact-match switch), usb_type,
+  current_max/current_now/voltage_now via RRADC IIO;
+- qcom,monitor-only and qcom,active-charging-experimental are
+  mutually exclusive; active mode additionally requires
+  CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL (new, default n).
+  Conflicting/uncompiled requests fail probe (-EINVAL) rather
+  than silently changing charging mode;
+- no suspend/resume/shutdown hooks (documented in probe): the
+  usb-plugin IRQ remains the wake IRQ.
+
+Apply on top of 0002 (M8 FG monitor patch) on Linux 6.12.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+--- a/drivers/power/supply/qcom_pmi8998_charger.c
++++ b/drivers/power/supply/qcom_pmi8998_charger.c
+@@ -392,6 +392,8 @@
+ 	struct delayed_work status_change_work;
+ 	int cable_irq;
+ 	bool wakeup_enabled;
++	/* True (default): read-only. No init-seq, float, APSD or ICL writes. */
++	bool monitor_only;
+ 
+ 	struct iio_channel *usb_in_i_chan;
+ 	struct iio_channel *usb_in_v_chan;
+@@ -553,6 +555,12 @@
+ 
+ 	chip = container_of(work, struct smb2_chip, status_change_work.work);
+ 
++	if (chip->monitor_only) {
++		/* Read-only: never rerun APSD or write the input current limit. */
++		power_supply_changed(chip->chg_psy);
++		return;
++	}
++
+ 	smb2_get_prop_usb_online(chip, &usb_online);
+ 	if (!usb_online)
+ 		return;
+@@ -629,26 +637,20 @@
+ 		return rc;
+ 	}
+ 
+-	switch (stat) {
+-	case CHARGER_ERROR_STATUS_BAT_OV_BIT:
++	/* Status is a bitmask; the old exact-switch missed combined bits. */
++	if (stat & CHARGER_ERROR_STATUS_BAT_OV_BIT)
+ 		*val = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
+-		return 0;
+-	case BAT_TEMP_STATUS_TOO_COLD_BIT:
+-		*val = POWER_SUPPLY_HEALTH_COLD;
+-		return 0;
+-	case BAT_TEMP_STATUS_TOO_HOT_BIT:
++	else if (stat & BAT_TEMP_STATUS_TOO_HOT_BIT)
+ 		*val = POWER_SUPPLY_HEALTH_OVERHEAT;
+-		return 0;
+-	case BAT_TEMP_STATUS_COLD_SOFT_LIMIT_BIT:
+-		*val = POWER_SUPPLY_HEALTH_COOL;
+-		return 0;
+-	case BAT_TEMP_STATUS_HOT_SOFT_LIMIT_BIT:
++	else if (stat & BAT_TEMP_STATUS_TOO_COLD_BIT)
++		*val = POWER_SUPPLY_HEALTH_COLD;
++	else if (stat & BAT_TEMP_STATUS_HOT_SOFT_LIMIT_BIT)
+ 		*val = POWER_SUPPLY_HEALTH_WARM;
+-		return 0;
+-	default:
++	else if (stat & BAT_TEMP_STATUS_COLD_SOFT_LIMIT_BIT)
++		*val = POWER_SUPPLY_HEALTH_COOL;
++	else
+ 		*val = POWER_SUPPLY_HEALTH_GOOD;
+-		return 0;
+-	}
++	return 0;
+ }
+ 
+ static int smb2_get_property(struct power_supply *psy,
+@@ -757,6 +759,12 @@
+ 
+ 	power_supply_changed(chip->chg_psy);
+ 
++	if (chip->monitor_only) {
++		/* Petting is a control write; a bite stops charging (fail-safe). */
++		dev_warn(chip->dev, "wdog bark (monitor-only, not petting)\n");
++		return IRQ_HANDLED;
++	}
++
+ 	rc = regmap_write(chip->regmap, BARK_BITE_WDOG_PET,
+ 			  BARK_BITE_WDOG_PET_BIT);
+ 	if (rc < 0)
+@@ -959,9 +967,34 @@
+ 				     "Couldn't get usbin_i IIO channel\n");
+ 	}
+ 
+-	rc = smb2_init_hw(chip);
+-	if (rc < 0)
+-		return rc;
++	/*
++	 * Monitor-only is the default. Active control additionally needs
++	 * qcom,active-charging-experimental in DT (absent in the shipped
++	 * Kon-Tiki 2 DTS) plus CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL.
++	 * Conflicting or uncompiled requests fail probe instead of silently
++	 * falling back to a different charging mode.
++	 */
++	{
++		bool monitor = device_property_read_bool(chip->dev,
++							 "qcom,monitor-only");
++		bool active = device_property_read_bool(chip->dev,
++							"qcom,active-charging-experimental");
++
++		if (monitor && active)
++			return dev_err_probe(chip->dev, -EINVAL,
++					      "qcom,monitor-only and qcom,active-charging-experimental are exclusive\n");
++		if (active && !IS_ENABLED(CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL))
++			return dev_err_probe(chip->dev, -EINVAL,
++					      "active charging requested but experimental support is not compiled in\n");
++		chip->monitor_only = !active;
++	}
++	if (!chip->monitor_only) {
++		rc = smb2_init_hw(chip);
++		if (rc < 0)
++			return rc;
++	} else {
++		dev_info(chip->dev, "monitor-only: no charging control writes at probe\n");
++	}
+ 
+ 	supply_config.drv_data = chip;
+ 	supply_config.of_node = pdev->dev.of_node;
+@@ -970,6 +1003,11 @@
+ 	if (!desc)
+ 		return -ENOMEM;
+ 	memcpy(desc, &smb2_psy_desc, sizeof(smb2_psy_desc));
++	if (chip->monitor_only) {
++		/* No power_supply setters in monitor mode (e.g. CURRENT_MAX). */
++		desc->set_property = NULL;
++		desc->property_is_writeable = NULL;
++	}
+ 	desc->name =
+ 		devm_kasprintf(chip->dev, GFP_KERNEL, "%s-charger",
+ 			       (const char *)device_get_match_data(chip->dev));
+@@ -983,9 +1021,11 @@
+ 				     "failed to register power supply\n");
+ 
+ 	rc = power_supply_get_battery_info(chip->chg_psy, &chip->batt_info);
+-	if (rc)
++	if (rc && !chip->monitor_only)
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to get battery info\n");
++	if (rc)
++		dev_warn(chip->dev, "no battery info (%d), continuing monitor-only\n", rc);
+ 
+ 	rc = devm_delayed_work_autocancel(chip->dev, &chip->status_change_work,
+ 					  smb2_status_change_work);
+@@ -993,11 +1033,13 @@
+ 		return dev_err_probe(chip->dev, rc,
+ 				     "Failed to init status change work\n");
+ 
+-	rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
+-	rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
+-				FLOAT_VOLTAGE_SETTING_MASK, rc);
+-	if (rc < 0)
+-		return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
++	if (!chip->monitor_only) {
++		rc = (chip->batt_info->voltage_max_design_uv - 3487500) / 7500 + 1;
++		rc = regmap_update_bits(chip->regmap, chip->base + FLOAT_VOLTAGE_CFG,
++					FLOAT_VOLTAGE_SETTING_MASK, rc);
++		if (rc < 0)
++			return dev_err_probe(chip->dev, rc, "Couldn't set vbat max\n");
++	}
+ 
+ 	rc = smb2_init_irq(chip, &irq, "bat-ov", smb2_handle_batt_overvoltage);
+ 	if (rc < 0)
+@@ -1022,6 +1064,15 @@
+ 
+ 	platform_set_drvdata(pdev, chip);
+ 
++	/*
++	 * No suspend/resume/shutdown hooks: monitor-only keeps no state
++	 * and writes nothing, so there is nothing to stop or restore; the
++	 * usb-plugin wake IRQ (set above) still applies. Active mode would
++	 * likewise leave the PMIC's last programmed config in place across
++	 * suspend/shutdown (upstream has no PM hooks; device behaviour
++	 * UNKNOWN, see KontikiOS M8 Stage 2 doc).
++	 */
++
+ 	/* Initialise charger state */
+ 	schedule_delayed_work(&chip->status_change_work, 0);
+ 
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -1008,6 +1008,19 @@
+ 	  adds support for the SMB2 switch mode battery charger found
+ 	  in PMI8998 and related PMICs.
+ 
++config CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL
++	bool "SMB2 active charging control (EXPERIMENTAL)"
++	depends on CHARGER_QCOM_SMB2
++	default n
++	help
++	  Allow active SMB2 charging control (upstream init sequence:
++	  enable charging, fast-charge/pre-charge current, float
++	  voltage, APSD input-current limit, watchdog petting) when
++	  the DT property qcom,active-charging-experimental is present.
++	  Without this symbol (default) the driver is monitor-only.
++	  KontikiOS: do not enable on Kon-Tiki 2 until the factory
++	  limits in docs/milestones/M8-charger.md are hardware-verified.
++
+ config BATTERY_QCOM_PM660_FG
+ 	tristate "Qualcomm PM660/PMI8998 fuel gauge (monitor-only)"
+ 	depends on MFD_SPMI_PMIC
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+@@ -42,6 +42,23 @@
+     description: phandle to the simple-battery node
+     $ref: /schemas/types.yaml#/definitions/phandle
+ 
++  qcom,monitor-only:
++    description:
++      Read-only mode (default when no active property is present).
++      Probe performs no charging-control writes: no init sequence,
++      no float-voltage, APSD-rerun or input-current-limit writes,
++      no watchdog petting, and no power_supply setters.
++    type: boolean
++
++  qcom,active-charging-experimental:
++    description:
++      EXPERIMENTAL active charging control. Mutually exclusive with
++      qcom,monitor-only and only honoured when built with
++      CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL=y. Intended to
++      stay absent on Kon-Tiki 2 until factory limits are verified
++      on hardware.
++    type: boolean
++
+ required:
+   - compatible
+   - reg

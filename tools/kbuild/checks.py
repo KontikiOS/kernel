@@ -109,15 +109,73 @@ def emmc_fail_closed(plan, root, doc):
 
 
 def battery_monitor_only(plan, root, doc):
+    # The battery feature alone never enables the charger. The sole
+    # exception is charging-monitor, which adds its own stricter
+    # charging_monitor_only check below.
     errs = []
+    if 'charger-monitor' in plan.features:
+        return errs
     ch = dt.find(root, 'charger@1000')
     if ch and dt.status(ch[0]) == 'okay':
-        errs.append('SMB2 charger node must stay disabled (its probe enables charging)')
+        errs.append('SMB2 charger node must stay disabled without charging-monitor (upstream probe enables charging)')
+    return errs
+
+
+def charging_monitor_only(plan, root, doc):
+    errs = []
+    ch = dt.find(root, 'charger@1000')
+    if len(ch) != 1:
+        return [f'expected exactly one SMB2 charger node, found {len(ch)}']
+    n = ch[0]
+    if dt.status(n) != 'okay':
+        errs.append('charging-monitor: SMB2 charger node must be enabled (monitor-only)')
+    if 'qcom,monitor-only' not in n.props:
+        errs.append('charging-monitor: qcom,monitor-only is required (read-only probe)')
+    if 'qcom,active-charging-experimental' in n.props:
+        errs.append('charging-monitor: qcom,active-charging-experimental is forbidden (active charging is out of scope)')
+    pm = dt.phandle_map(root)
+    target = None
+    mb = dt.cells(n.props.get('monitored-battery', ''))
+    if mb:
+        target = pm.get(mb[0][0])
+    if target is None or target.name != 'battery':
+        errs.append('charging-monitor: monitored-battery must point to the simple-battery node')
+    elif target.prop('device-chemistry', '').strip('"') != 'lithium-ion':
+        errs.append('charging-monitor: monitored battery must carry device-chemistry=lithium-ion (M8 review)')
+    return errs
+
+
+def idle_retention_only(plan, root, doc):
+    errs = []
+    pm = dt.phandle_map(root)
+    cpus = [n for n in root.walk() if 'cpu-idle-states' in n.props]
+    if len(cpus) != 8:
+        errs.append(f'idle-safe: expected cpu-idle-states on 8 CPUs, found {len(cpus)}')
+    for n in cpus:
+        states = dt.cells(n.props['cpu-idle-states'])[0] if dt.cells(n.props['cpu-idle-states']) else []
+        if len(states) != 1:
+            errs.append(f'{n.path}: idle-safe must expose exactly one (retention) idle state, found {len(states)}')
+            continue
+        st = pm.get(states[0])
+        if st is None:
+            errs.append(f'{n.path}: cpu-idle-states phandle does not resolve')
+            continue
+        name = st.prop('idle-state-name', '').strip('"')
+        if name not in ('perf-retention', 'pwr-retention'):
+            errs.append(f'{n.path}: idle state {name!r} is not a retention state (deep idle stays disabled)')
+        param = dt.cells(st.props.get('arm,psci-suspend-param', ''))
+        if param[:1] != [[0x40000002]]:
+            errs.append(f'{n.path}: idle state {name!r} psci-suspend-param must be 0x40000002 (retention), got {st.props.get("arm,psci-suspend-param")}')
+    rtc = dt.find(root, 'rtc@6000')
+    if not rtc or dt.status(rtc[0]) != 'okay' or rtc[0].prop('compatible', '').strip('"') != 'qcom,pm8941-rtc':
+        errs.append('idle-safe: PM660 RTC (rtc@6000, qcom,pm8941-rtc) must be enabled')
     return errs
 
 
 NAMED = {'frontlight_safety': frontlight_safety, 'emmc_fail_closed': emmc_fail_closed,
-         'battery_monitor_only': battery_monitor_only}
+         'battery_monitor_only': battery_monitor_only,
+         'charging_monitor_only': charging_monitor_only,
+         'idle_retention_only': idle_retention_only}
 
 
 def dtb_checks(plan, dtc, dtb, doc):
@@ -135,6 +193,15 @@ def config_checks(plan, dotconfig_text, doc, resolved):
     for sym, why in pol['forbid_config'].items():
         if have.get(sym, 'n') in ('y', 'm'):
             errs.append(f'{sym} is enabled in the final .config but forbidden ({why})')
+    # SMB2 driver: built only for charging-monitor, and there only
+    # with active control compiled out (globally forbidden above).
+    smb2 = have.get('CONFIG_CHARGER_QCOM_SMB2', 'n')
+    if smb2 != 'n' and 'charger-monitor' not in plan.features:
+        errs.append('CONFIG_CHARGER_QCOM_SMB2 is only allowed in charging-monitor (monitor-only)')
+    if 'charger-monitor' in plan.features and smb2 != 'y':
+        errs.append('charging-monitor: CONFIG_CHARGER_QCOM_SMB2 must be y (monitor-only reporting)')
+    if 'charger-monitor' in plan.features and have.get('CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL', 'n') != 'n':
+        errs.append('charging-monitor: CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL must stay unset')
     errs += kconfig.check_assertions(dotconfig_text, pol['debian_required_config'])
     if plan.storage:
         errs += kconfig.check_assertions(dotconfig_text, pol['storage_requires_config'])
@@ -155,6 +222,17 @@ def cross_checks(plan, dotconfig_text, root):
         errs.append('eMMC enabled in the DTB without CONFIG_MMC_RO_GUARD_LOCKED=y: refusing')
     if not on and have.get('CONFIG_MMC', 'n') != 'n':
         errs.append('CONFIG_MMC is built in but the DTB leaves eMMC disabled (unreviewed storage code)')
+    # Charger DT <-> config pairing: the SMB2 node may be enabled only
+    # when the (monitor-only patched) driver is built in, and the
+    # driver must be built in only when the node is enabled.
+    ch = dt.find(root, 'charger@1000')
+    ch_on = bool(ch) and dt.status(ch[0]) == 'okay'
+    if ch_on and have.get('CONFIG_CHARGER_QCOM_SMB2') != 'y':
+        errs.append('SMB2 charger enabled in the DTB without CONFIG_CHARGER_QCOM_SMB2=y: refusing')
+    if not ch_on and have.get('CONFIG_CHARGER_QCOM_SMB2', 'n') != 'n':
+        errs.append('CONFIG_CHARGER_QCOM_SMB2 is built in but the DTB leaves the charger disabled (driver/node mismatch)')
+    if ch_on and 'qcom,active-charging-experimental' in ch[0].props:
+        errs.append('charger DT requests active charging: refusing (active control is out of scope)')
     return errs
 
 

@@ -3,8 +3,9 @@
 Evidence labels: **`VERIFIED_DEVICE`** (observed on the reader), **`VERIFIED_SOURCE`**
 (factory DTB / source), **`OFFLINE`** (builds and DTB checks only), **`UNKNOWN`**, **`BLOCKED`**.
 "In `integrated`" means the component is part of the combined image; that image itself has
-not yet been run (see the runbook). Last updated at integration of `develop`
-(component heads are in [INTEGRATION_MANIFEST.md](INTEGRATION_MANIFEST.md)).
+not yet been run (see the runbook). Last updated in `kernel-integration-next` (charger/idle
+port on `develop` `586d616`; component heads are in
+[INTEGRATION_MANIFEST.md](INTEGRATION_MANIFEST.md)).
 
 | Subsystem | Branch / head | Evidence | Profile(s) | In `integrated` | Open items |
 |---|---|---|---|---|---|
@@ -18,8 +19,9 @@ not yet been run (see the runbook). Last updated at integration of `develop`
 | LM3630A frontlight, 12.5 mA | peripherals-bringup | `VERIFIED_DEVICE` (`REG_I_A/B=0x0a`, dark at boot) | peripherals, integrated | yes | needs `systemd.restore_state=0` (in cmdline) |
 | eMMC HS400, read-only guard `LOCKED` | storage-bringup `1d6785c` | `VERIFIED_DEVICE` | storage-ro, integrated | yes | QEMU adversary harness not re-run on this host |
 | FT5436 touchscreen | touchscreen-bringup `f9d5fbc` | `OFFLINE` (first probe failed on device; FT5436-specific init not re-tested) | experimental-touchscreen | no | axis mapping `UNKNOWN`; I2C4 now 100 kHz |
-| Battery fuel gauge + RRADC (monitor-only) | battery-bringup `60b1fce` | `OFFLINE` | experimental-battery | no | charger deliberately absent |
-| Charging control | charger-bringup (other agent) | not integrated | - | no | out of scope |
+| Battery fuel gauge + RRADC (monitor-only) | battery-bringup `60b1fce` | `OFFLINE` | experimental-battery, charging-monitor, idle-safe | no | device-chemistry from the M8 review |
+| Charging reporting (SMB2 monitor-only) | charger-bringup `691d48a` | `OFFLINE` | charging-monitor | no | active charging control deliberately **not** integrated: ACTIVE_EXPERIMENTAL policy-forbidden, no active DT property |
+| CPU idle (retention-only) + PM660 RTC | idle-bringup `abb77c9` | `OFFLINE` | idle-safe | no | deep power-collapse/cluster states and wakeup-source deliberately not integrated; no suspend |
 | WCN3990 Wi-Fi / Bluetooth | wireless-bringup `bbbc5bb` | `OFFLINE` | experimental-wireless | no | firmware, `pm660_l6` sharing with DSI |
 | ADSP, Q6 audio, AW88194 | audio-bringup `0a705e2` | `OFFLINE` | experimental-audio | no | firmware, validation plan |
 | E-Ink (ED078KH4, TC358762, MAX17135) | eink-bringup `09d114c` | `BLOCKED` (no K2 driver/timing) | experimental-eink (refuses to build) | no | see `docs/research/eink-driver-readiness.md` |

@@ -128,7 +128,8 @@ class TestPortedBringupValues(unittest.TestCase):
         cls.dtc = testenv.dtc()
         cls.root = {}
         for n in ('peripherals', 'experimental-touchscreen', 'experimental-battery',
-                  'experimental-wireless', 'experimental-audio'):
+                  'experimental-wireless', 'experimental-audio',
+                  'charging-monitor', 'idle-safe'):
             cls.root[n] = dt.parse(dt.decompile(cls.dtc, build_dtb(PLANS[n], cls.tmp.name)))
 
     @classmethod
@@ -164,6 +165,33 @@ class TestPortedBringupValues(unittest.TestCase):
         self.assertEqual(dt.status(dt.find(r, 'battery@4000')[0]), 'okay')
         self.assertEqual(dt.status(dt.find(r, 'charger@1000')[0]), 'disabled')
         self.assertEqual([n for n in r.walk() if n.name == 'battery'][0].props['charge-full-design-microamp-hours'], '<0x3010b0>')
+
+    def test_charging_monitor(self):
+        r = self.root['charging-monitor']
+        ch = dt.find(r, 'charger@1000')[0]
+        self.assertEqual(dt.status(ch), 'okay')
+        self.assertIn('qcom,monitor-only', ch.props)
+        self.assertNotIn('qcom,active-charging-experimental', ch.props)
+        pm = dt.phandle_map(r)
+        mb = pm[dt.cells(ch.props['monitored-battery'])[0][0]]
+        self.assertEqual(mb.name, 'battery')
+        self.assertEqual(mb.props['device-chemistry'], '"lithium-ion"')
+        # battery-only profile (experimental-battery) keeps it disabled
+        self.assertEqual(dt.status(dt.find(self.root['experimental-battery'], 'charger@1000')[0]), 'disabled')
+
+    def test_idle_safe(self):
+        r = self.root['idle-safe']
+        pm = dt.phandle_map(r)
+        cpus = [n for n in r.walk() if 'cpu-idle-states' in n.props]
+        self.assertEqual(len(cpus), 8)
+        for n in cpus:
+            states = dt.cells(n.props['cpu-idle-states'])[0]
+            self.assertEqual(len(states), 1, n.path)
+            st = pm[states[0]]
+            self.assertIn(st.prop('idle-state-name', '').strip('"'),
+                          ('perf-retention', 'pwr-retention'))
+            self.assertEqual(dt.cells(st.props['arm,psci-suspend-param']), [[0x40000002]])
+        self.assertEqual(dt.status(dt.find(r, 'rtc@6000')[0]), 'okay')
 
     def test_wireless(self):
         r = self.root['experimental-wireless']
@@ -244,6 +272,24 @@ class TestNegativeControls(unittest.TestCase):
     def test_charger_enable_is_rejected(self):
         self._check('experimental-battery', lambda t: t + '&pm660_charger { status = "okay"; };\n',
                     'charger')
+
+    def test_active_charging_dt_is_rejected(self):
+        self._check('charging-monitor',
+                    lambda t: t + '&pm660_charger { qcom,active-charging-experimental; };\n',
+                    'active-charging')
+
+    def test_charger_without_monitor_only_is_rejected(self):
+        frag = profiles.DTS_DIR / 'frag-charger-monitor.dtsi'
+        orig = frag.read_text()
+        try:
+            frag.write_text(orig.replace('qcom,monitor-only;', ''))
+            self._check('charging-monitor', None, 'monitor-only')
+        finally:
+            frag.write_text(orig)
+
+    def test_deep_idle_state_is_rejected(self):
+        self._check('idle-safe', lambda t: t + '&CPU0 { cpu-idle-states = <&PERF_CPU_SLEEP_1>; };\n',
+                    'retention')
 
     def test_eMMC_dtb_without_guard_config_is_rejected(self):
         plan = PLANS['storage-ro']

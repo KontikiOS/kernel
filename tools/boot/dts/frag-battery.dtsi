@@ -2,8 +2,10 @@
 // Copyright (c) 2026 KontikiOS contributors
 //
 // Monitor-only PM660 fuel gauge and RRADC (EXPERIMENTAL: offline-verified only).
-// The SMB2 charger stays disabled: its probe enables charging and writes
-// current/voltage limits. Active charging control is out of scope.
+// The SMB2 charger stays disabled in this profile (board baseline +
+// upstream default): the upstream probe enables charging and writes
+// current/voltage limits. Only frag-charger-monitor.dtsi may enable it,
+// and only in monitor-only mode (patch 0014).
 / {
 	battery: battery {
 		compatible = "simple-battery";
@@ -23,8 +25,4 @@
 	status = "okay";
 	monitored-battery = <&battery>;
 	/* No power-supplies: the charger psy is not registered (monitor-only). */
-};
-&pm660_charger {
-	/* Deliberately disabled: probe enables charging. */
-	status = "disabled";
 };

@@ -83,6 +83,13 @@ class Plan:
         bad = kconfig.forbidden_set(values, pol['forbid_config'])
         if bad:
             raise ProfileError(f'{self.name}: forbidden by policy: ' + ', '.join(f'{s} ({w})' for s, w in bad))
+        # SMB2 is feature-scoped, not globally banned: building the
+        # driver is allowed only for charging-monitor, whose DT carries
+        # qcom,monitor-only and whose config keeps
+        # CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL unset (policy-forbidden
+        # above). Every other profile must leave SMB2 unset.
+        if values.get('CONFIG_CHARGER_QCOM_SMB2', 'n') != 'n' and 'charger-monitor' not in self.features:
+            raise ProfileError(f'{self.name}: CONFIG_CHARGER_QCOM_SMB2 is only allowed in charging-monitor (monitor-only)')
         if self.storage:
             miss = [a for a in pol['storage_requires_config']
                     if kconfig.parse_text(a).popitem() not in values.items()]
@@ -172,7 +179,10 @@ class Plan:
         for f, spec in self.doc['features'].items():
             if f not in self.features and not spec.get('base'):
                 out += [s for s in spec.get('symbols', []) if s not in sel]
-        return sorted(set(out + self.feat('forbid_symbols')))
+        # An explicit forbid (e.g. battery forbids smb2_probe) must not
+        # contradict a selected feature that requires the same symbol
+        # (charger-monitor requires smb2_probe on top of battery).
+        return sorted((set(out) | set(self.feat('forbid_symbols'))) - sel)
 
     @property
     def checks(self):

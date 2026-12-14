@@ -45,6 +45,8 @@ class TestKconfig(unittest.TestCase):
             got[n] = set(conf)
         self.assertEqual(got['integrated'], {'CONFIG_BLOCK', 'CONFIG_MMC', 'CONFIG_DEBUG_FS'})
         self.assertEqual(got['experimental-wireless'], {'CONFIG_SERIAL_MSM'})
+        self.assertEqual(got['charging-monitor'], {'CONFIG_CHARGER_QCOM_SMB2'})
+        self.assertEqual(got['idle-safe'], set())
         self.assertEqual(got['base'], set())
 
 
@@ -78,6 +80,20 @@ class TestProfiles(unittest.TestCase):
                 vals = p.resolve_config()[0]
                 self.assertEqual(vals.get('CONFIG_CHARGER_QCOM_SMB2', 'n'), 'n')
                 self.assertEqual(vals.get('CONFIG_MMC', 'n'), 'n')
+
+    def test_charger_driver_only_in_charging_monitor_and_never_active(self):
+        for n, p in PLANS.items():
+            vals = p.resolve_config()[0]
+            self.assertEqual(vals.get('CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL', 'n'), 'n', n)
+            if 'charger-monitor' in p.features:
+                self.assertEqual(vals.get('CONFIG_CHARGER_QCOM_SMB2'), 'y', n)
+                self.assertEqual(n, 'charging-monitor', n)
+            else:
+                self.assertEqual(vals.get('CONFIG_CHARGER_QCOM_SMB2', 'n'), 'n', n)
+            if 'idle-safe' in p.features:
+                self.assertEqual(vals.get('CONFIG_SUSPEND', 'n'), 'n', n)
+                self.assertEqual(vals.get('CONFIG_CPU_IDLE'), 'y', n)
+                self.assertEqual(vals.get('CONFIG_ARM_PSCI_CPUIDLE_DOMAIN', 'n'), 'n', n)
 
     def test_storage_profiles_are_fail_closed(self):
         for n in ('storage-ro', 'integrated'):
@@ -123,7 +139,7 @@ class TestProfiles(unittest.TestCase):
                 build.lint(p, DOC)
 
     def test_status_labels_are_honest(self):
-        for f in ('touchscreen', 'battery', 'wireless', 'audio'):
+        for f in ('touchscreen', 'battery', 'wireless', 'audio', 'charger-monitor', 'idle-safe'):
             self.assertEqual(DOC['features'][f]['status'], 'OFFLINE')
         self.assertEqual(DOC['features']['eink']['status'], 'BLOCKED')
 
@@ -278,6 +294,20 @@ class TestConfigGate(unittest.TestCase):
         for sym in ('CONFIG_PM_AUTOSLEEP', 'CONFIG_CHARGER_QCOM_SMB2', 'CONFIG_MODULES', 'CONFIG_DRM'):
             txt, vals = self._cfg(PLANS['integrated'], add=[(sym, 'y')])
             self.assertTrue(any(sym in e for e in checks.config_checks(PLANS['integrated'], txt, DOC, vals)), sym)
+
+    def test_charging_monitor_config_passes_and_active_fails(self):
+        txt, vals = self._cfg(PLANS['charging-monitor'])
+        self.assertEqual(checks.config_checks(PLANS['charging-monitor'], txt, DOC, vals), [])
+        txt, vals = self._cfg(PLANS['charging-monitor'],
+                              add=[('CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL', 'y')])
+        self.assertTrue(any('ACTIVE_EXPERIMENTAL' in e
+                            for e in checks.config_checks(PLANS['charging-monitor'], txt, DOC, vals)))
+
+    def test_idle_safe_config_passes(self):
+        txt, vals = self._cfg(PLANS['idle-safe'])
+        self.assertEqual(checks.config_checks(PLANS['idle-safe'], txt, DOC, vals), [])
+        self.assertEqual(vals.get('CONFIG_SUSPEND', 'n'), 'n')
+        self.assertEqual(vals.get('CONFIG_PM_AUTOSLEEP', 'n'), 'n')
 
     def test_storage_in_non_storage_profile_fails(self):
         txt, vals = self._cfg(PLANS['peripherals'], add=[('CONFIG_MMC', 'y')])

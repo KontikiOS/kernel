@@ -26,6 +26,15 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
     def test_wireless_config_safety(self):
         cfg = (BOOT_DIR / "wireless.config").read_text()
         self.assertIn("CONFIG_ATH10K_SNOC=y", cfg)
+        # Real gates in 6.12: WLAN_VENDOR_ATH (ATH_CARDS no longer
+        # exists) and MAC80211, which selects CRYPTO_LIB_ARC4 itself.
+        # A direct CONFIG_CRYPTO_ARC4=y is dropped unless the obsolete
+        # userspace crypto API is enabled, and nothing in-tree needs it.
+        self.assertIn("CONFIG_WLAN_VENDOR_ATH=y", cfg)
+        self.assertIn("CONFIG_MAC80211=y", cfg)
+        self.assertNotIn("CONFIG_ATH_CARDS=y", cfg)
+        self.assertNotIn("CONFIG_CRYPTO_ARC4=y", cfg)
+        self.assertNotIn("CONFIG_CRYPTO_USER_API_ENABLE_OBSOLETE=y", cfg)
         self.assertIn("CONFIG_BT_HCIUART_QCA=y", cfg)
         self.assertIn("CONFIG_BT_HIDP=y", cfg)
         self.assertIn("CONFIG_INPUT=y", cfg)

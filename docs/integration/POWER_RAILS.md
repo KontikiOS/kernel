@@ -90,3 +90,10 @@ sits in two enabled pinctrl states.
 | 76 | frontlight | LM3630A HWEN |
 | 105 | lid | Hall sensor (SW_LID) |
 | 114-116, 120 | emmc | SDC1 pad group (pinconf, outside the GPIO mask) |
+
+`charging-monitor` and `idle-safe` claim **no new rail, GPIO or I2C
+address**: the SMB2 charger is an SPMI PMIC child reusing the RRADC IIO
+channels (`usbin_i`/`usbin_v`) already claimed by `frag-battery`
+(read-only in monitor mode), and idle uses PSCI plus the PM660 RTC
+(SPMI child); PON keys and GPIO 105 remain claimed by
+`frag-buttons-led`/`frag-lid` exactly as before.

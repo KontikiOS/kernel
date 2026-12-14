@@ -81,3 +81,5 @@
 &venus { status = "disabled"; };
 &remoteproc_mss { status = "disabled"; };
 &adsp_pil { status = "disabled"; };
+/* SMB2 charger: enabled only by frag-charger-monitor (monitor-only). */
+&pm660_charger { status = "disabled"; };

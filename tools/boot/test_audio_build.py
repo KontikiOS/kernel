@@ -50,6 +50,13 @@ class TestAudioBringupArtifacts(unittest.TestCase):
             self.assertIn(required, cfg)
         for forbidden in ("CONFIG_BLOCK=y", "CONFIG_MMC=y", "CONFIG_DRM=y", "CONFIG_FB=y"):
             self.assertNotIn(forbidden, cfg)
+        # Real timer invariant: SND_TIMER is a promptless tristate in
+        # 6.12, so a direct fragment value is silently dropped by
+        # Kconfig (the experimental-audio build failure). The settable
+        # symbol that selects it is SND_PCM_TIMER.
+        self.assertIn("CONFIG_SND_PCM_TIMER=y", cfg)
+        self.assertNotIn("CONFIG_SND_TIMER=y", cfg)
+        self.assertNotIn("CONFIG_SND_TIMER=m", cfg)
 
         mod_cfg = (BOOT_DIR / "audio-modules.config").read_text()
         for required_mod in (

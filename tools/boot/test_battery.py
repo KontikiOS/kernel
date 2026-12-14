@@ -18,8 +18,12 @@ class TestBatteryArtifacts(unittest.TestCase):
         self.assertIn("voltage-max-design-microvolt = <4350000>;", dts)
         self.assertIn('device-chemistry = "lithium-ion";', dts)
         self.assertNotIn("technology =", dts)
-        self.assertIn("&pm660_charger {", dts)
-        self.assertIn('status = "disabled";', dts.split("&pm660_charger {")[1])
+        # The battery fragment must not touch the charger node at all:
+        # the board baseline disables it, and only frag-charger-monitor
+        # (charging-monitor profile) may enable it, monitor-only.
+        self.assertNotIn("&pm660_charger", dts)
+        board = (BOOT_DIR / "dts" / "kontiki2-board.dtsi").read_text()
+        self.assertIn('&pm660_charger { status = "disabled"; };', board)
         self.assertIn("&pm660_fg {", dts)
         self.assertIn("&pm660_rradc {", dts)
     def test_config_enables_monitor_only_drivers(self):

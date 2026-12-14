@@ -130,6 +130,15 @@
    ],
    "source": "audio-bringup@e773871",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0014-power-supply-qcom-smb2-monitor.patch",
+   "sha256": "935116d4884271b7d70bf2e1922e5538109e6e67ca80ba8e47f96728c6e2bddb",
+   "groups": [
+    "charger-monitor"
+   ],
+   "source": "charger-bringup@691d48a (on battery-bringup@60b1fce review fixes)",
+   "evidence": "OFFLINE"
   }
  ]
 }

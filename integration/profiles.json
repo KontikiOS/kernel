@@ -7,7 +7,7 @@
    "CONFIG_DRM": "no display driver is verified (E-Ink blocked)",
    "CONFIG_FB": "no display driver is verified (E-Ink blocked)",
    "CONFIG_PM_AUTOSLEEP": "SW_LID must never trigger automatic suspend",
-   "CONFIG_CHARGER_QCOM_SMB2": "active charging control is out of scope",
+   "CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL": "active charging control is out of scope in every profile; SMB2 itself is allowed only in charging-monitor (monitor-only, see profiles.py/checks.py)",
    "CONFIG_MMC_TEST": "raw MMC write test harness",
    "CONFIG_MMC_CRYPTO": "eMMC ICE crypto stays off",
    "CONFIG_BLK_DEV_LOOP": "no loop devices over eMMC",
@@ -24,7 +24,7 @@
    "CONFIG_USB_CONFIGFS_NCM=y", "CONFIG_RD_XZ=y", "CONFIG_XZ_DEC_ARM64=y"
   ],
   "tlmm_reserved": "<0x08 0x04>",
-  "always_disabled_nodes": ["display-subsystem@c900000", "mmc@c084000", "gpu@5000000", "video-codec@cc00000", "charger@1000", "phy@c010000", "usb@c2f8800"]
+  "always_disabled_nodes": ["display-subsystem@c900000", "mmc@c084000", "gpu@5000000", "video-codec@cc00000", "phy@c010000", "usb@c2f8800"]
  },
  "features": {
   "debian-ram": {
@@ -92,7 +92,7 @@
   },
   "battery": {
    "owns_nodes": ["battery@4000"],
-   "summary": "Monitor-only PM660 fuel gauge + RRADC. The SMB2 charger driver is never built.",
+   "summary": "Monitor-only PM660 fuel gauge + RRADC. The SMB2 charger driver is built only by the charging-monitor feature, in monitor-only mode.",
    "requires": ["peripherals"],
    "config": ["battery.config"],
    "dt": ["frag-battery"],
@@ -101,6 +101,29 @@
    "symbols": ["fg_driver", "rradc_driver"],
    "forbid_symbols": ["smb2_probe"],
    "checks": ["battery_monitor_only"]
+  },
+  "charger-monitor": {
+   "owns_nodes": ["charger@1000"],
+   "summary": "Monitor-only PM660 SMB2 charger (patch 0014 + frag-charger-monitor). The only profile allowed to build CONFIG_CHARGER_QCOM_SMB2, and only read-only: qcom,monitor-only in DT, no qcom,active-charging-experimental, and CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL policy-forbidden in every profile. Probe/work/IRQ paths then perform no charging-control writes.",
+   "requires": ["battery"],
+   "config": ["charger.config"],
+   "config_overrides": {
+    "CONFIG_CHARGER_QCOM_SMB2": {"value": "y", "reason": "charging-monitor is the sole SMB2 profile; battery.config keeps it unset, charger.config enables it for monitor-only reporting. Active control stays compiled out (ACTIVE_EXPERIMENTAL forbidden) and unrequested in DT, so enabling the driver cannot enable charging"}
+   },
+   "dt": ["frag-charger-monitor"],
+   "patch_groups": ["charger-monitor"],
+   "status": "OFFLINE",
+   "symbols": ["smb2_probe"],
+   "checks": ["charging_monitor_only"]
+  },
+  "idle-safe": {
+   "summary": "Retention-only PSCI cpuidle (PERF/PWR_CPU_SLEEP_0, 0x40000002) plus PM660 RTC, on peripherals+battery. No suspend/autosleep, no wakeup-source, no deep power-collapse/cluster states: frag-idle-safe exposes exactly one retention state per CPU.",
+   "requires": ["battery"],
+   "config": ["idle.config"],
+   "dt": ["frag-idle-safe"],
+   "status": "OFFLINE",
+   "symbols": ["psci_cpuidle_driver", "pm8xxx_rtc_driver"],
+   "checks": ["idle_retention_only"]
   },
   "wireless": {
    "owns_nodes": ["remoteproc@4080000", "wifi@18800000", "bluetooth"],
@@ -179,6 +202,16 @@
    "summary": "peripherals + ADSP/AW88194 speaker. No storage.",
    "status": "EXPERIMENTAL",
    "features": ["audio"]
+  },
+  "charging-monitor": {
+   "summary": "peripherals + battery + monitor-only SMB2 charger reporting. No active charging control, no storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["charger-monitor"]
+  },
+  "idle-safe": {
+   "summary": "peripherals + battery + retention-only PSCI cpuidle and PM660 RTC. No suspend, no deep idle states, no storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["idle-safe"]
   },
   "experimental-eink": {
    "summary": "Placeholder: E-Ink is blocked until K2-specific evidence exists.",

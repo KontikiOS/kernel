@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// Monitor-only PM660 SMB2 charger (M8 Stage 2, OFFLINE only).
+// Requires frag-battery.dtsi (the simple-battery node) and the
+// monitor-only patch 0014. With qcom,monitor-only (and never
+// qcom,active-charging-experimental) probe performs no charging-
+// control writes: no init sequence, no float-voltage write, no
+// APSD/ICL writes, no watchdog petting, no power_supply setters.
+// Active charging stays compiled out in every profile
+// (CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL is policy-forbidden),
+// so an active DT request would fail probe with -EINVAL by design.
+&pm660_charger {
+	status = "okay";
+	qcom,monitor-only;
+	/* Same factory simple-battery design info as the FG (read-only). */
+	monitored-battery = <&battery>;
+	/* No power-supplies link: FG and charger psys stay independent. */
+};

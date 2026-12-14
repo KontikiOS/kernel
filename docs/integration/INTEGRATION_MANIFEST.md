@@ -16,14 +16,26 @@ Base: `gpio-bringup` `7a98ac5` (contains `main`). Each merge is `--no-ff`.
 | 5 | wireless-bringup | `bbbc5bb` | `c2be064` | `OFFLINE` |
 | 6 | audio-bringup | `0a705e2` | `eb7bf0d` | `OFFLINE` |
 | 7 | eink-bringup | `09d114c` | `1fd2eb4` | `BLOCKED` |
+| 8 | charger-bringup | `691d48a` | ported in `kernel-integration-next` (no git merge; patch renumbered `0014`, group `charger-monitor`) | `OFFLINE` |
+| 9 | idle-bringup | `abb77c9` | ported in `kernel-integration-next` (no kernel patch; `frag-idle-safe`) | `OFFLINE` |
 
 The battery branch gained the M8 review fixes (`60b1fce`: fuel-gauge status sign, temperature
 and SoC math, `device-chemistry`, RRADC/NDJSON diagnostics) after the first merge; they were
 merged as a second commit. The patch, `frag-battery.dtsi`, `test_battery.py` and
 `battery-diag.sh` carry them; the `series.json` hash was updated.
 
-**Not integrated:** `charger-bringup` `691d48a` (SMB2 monitor plus an experimental active-charging
-path). Appeared during integration, belongs to another agent, active charging is out of scope.
+**Next integration (`kernel-integration-next`, from `develop` `586d616`):** `charger-bringup`
+`691d48a` and `idle-bringup` `abb77c9` were ported through
+[ADDING_DRIVERS.md](ADDING_DRIVERS.md) instead of merged, because both branches carry standalone
+board DTS files that the unified tree deliberately replaced. The charger patch thus lands as
+`0014` on top of the battery review fixes (`60b1fce`, already in `develop` as patch `0006` +
+`frag-battery` with `device-chemistry`); its Kconfig/binding/driver hunks applied unchanged.
+Deliberately **not** carried over: the active-charging DTS/config (active control stays compiled
+out in every profile — `CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL` is policy-forbidden and no
+DT carries `qcom,active-charging-experimental`) and the deep-idle DTS (power-collapse/cluster
+states stay unreachable; no `wakeup-source` anywhere, per policy). New profiles:
+`charging-monitor` and `idle-safe`, both extending `peripherals` via `battery`, neither in
+`integrated`, neither with storage.
 
 ## Conflicts and resolutions
 
@@ -55,3 +67,22 @@ path). Appeared during integration, belongs to another agent, active charging is
 An earlier build of the same inputs from a dirty tree (before the docs and the battery merge,
 which do not enter `integrated`) gave the identical digest, so two independent builds on this
 toolchain were bit-identical. The image has not been run on the device.
+
+## kernel-integration-next builds (offline only, no device)
+
+`kbuild.py build --force` passed for `experimental-battery`, `experimental-touchscreen`,
+`experimental-audio`, `experimental-wireless`, `charging-monitor` and `idle-safe` (all gates:
+static-lint, final-config, vmlinux-symbols, dtb, dt-config-pairing, boot-image). This exposed and
+fixed the two known experimental-profile failures at their root, without weakening any check:
+
+- `experimental-audio`: `CONFIG_SND_TIMER=y` is a promptless symbol in 6.12 and was silently
+  dropped. The fragment now requests `CONFIG_SND_PCM_TIMER=y`, which selects it; the final
+  `.config` verifiably has `CONFIG_SND_TIMER=y`.
+- `experimental-wireless`: `CONFIG_ATH_CARDS` does not exist in 6.12 and `CONFIG_CRYPTO_ARC4=y`
+  needs the obsolete userspace crypto API. Removed both phantom lines; the real gates
+  (`WLAN_VENDOR_ATH`, `MAC80211` selecting `CRYPTO_LIB_ARC4`) are asserted in the tests and in
+  the final `.config`.
+
+Rebuilding `integrated` on this branch reproduced sha256
+`2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` exactly, i.e. no regression to
+the verified combined image. None of the new images has been run on hardware.

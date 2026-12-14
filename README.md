@@ -82,6 +82,8 @@ python3 tools/kbuild/kbuild.py release integrated
 - [`docs/milestones/M5-cpufreq-thermal.md`](docs/milestones/M5-cpufreq-thermal.md) — M5 CPU frequency scaling, OPP, RPM-SMD, regulator & thermal analysis (`Stage 1` `VERIFIED_DEVICE`: `qcom-rpmpd`, 11 thermal zones, PM660 VADC live)
 - [`docs/milestones/M6-peripherals.md`](docs/milestones/M6-peripherals.md) — M6 frontlight, physical buttons and power-button LED (offline only)
 - [`docs/milestones/M8-battery.md`](docs/milestones/M8-battery.md) — M8 monitor-only battery/FG/charger analysis: factory PMIC peripherals, 3150 mAh profile, read-only FG backport, charger probe-write blocker (offline-verified, no device boot)
+- [`docs/milestones/M8-charger.md`](docs/milestones/M8-charger.md) — M8 Stage 2 monitor-only SMB2 charger (`charging-monitor` profile; active charging deliberately not integrated)
+- [`docs/milestones/M9-idle-rtc-wakeup.md`](docs/milestones/M9-idle-rtc-wakeup.md) — M9 retention-only PSCI cpuidle + PM660 RTC (`idle-safe` profile; deep idle deliberately not integrated)
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — preserved recovery RAM-only DTS (`<0 114>`; `qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
   - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — verified `<8 4>` TLMM reservation and `EV_SW`/`SW_LID` `gpio-keys` DTS
