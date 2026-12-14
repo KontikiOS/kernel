@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// Samsung DX68MB eMMC on sdhc_1, HS400 enhanced strobe (VERIFIED_DEVICE, M5-emmc-ro).
+// Read-only by construction: this node is only ever combined with a kernel
+// that has CONFIG_MMC_RO_GUARD_LOCKED=y (kbuild verifies that pairing).
+// supports-cqe is deliberately absent. The SDC1 pad group (pins 114-116, 120)
+// is configured through pinconf and is not covered by gpio-reserved-ranges.
+#define KONTIKI2_RAIL_EMMC
+&sdhc_1 {
+	status = "okay";
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	vmmc-supply = <&vreg_l4b_2p95>;
+	vqmmc-supply = <&vreg_l8a_1p8>;
+};

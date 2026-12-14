@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// BLSP I2C4 (i2c@c178000, TLMM 14/15) is shared by the FT5436 touchscreen
+// (0x08) and the AW88194 speaker amplifier (0x34). The stock bus clock is
+// 100 kHz (0x186a0) for both; the touchscreen branch's 400 kHz was never
+// the stock value and is not used. Enabled once, here.
+#ifndef KONTIKI2_BUS_BLSP_I2C4_DTSI
+#define KONTIKI2_BUS_BLSP_I2C4_DTSI
+&blsp_i2c4 {
+	status = "okay";
+	clock-frequency = <100000>;
+};
+#endif

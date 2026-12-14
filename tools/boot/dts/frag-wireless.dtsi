@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// WCN3990 Wi-Fi (ath10k_snoc) + Bluetooth (hci_qca) (EXPERIMENTAL: offline only).
+// Needs the wireless kernel patch group and modem firmware. Rails are owned by
+// kontiki2-regulators.dtsi; pm660_l6/pm660_s5 are shared with the E-Ink DSI.
+#define KONTIKI2_RAIL_WIRELESS
+/*
+ * Modem DSP remoteproc (qcom_q6v5_mss): hosts WCN3990 WLAN firmware (wlan_pd).
+ * Firmware files must be extracted from the device's read-only modem partition.
+ */
+&remoteproc_mss {
+	firmware-name = "qcom/sdm636/onyx/kontiki2/mba.mbn",
+			"qcom/sdm636/onyx/kontiki2/modem.mdt";
+	status = "okay";
+};
+
+/* WCN3990 Wi-Fi over SNOC (ath10k_snoc); board-specific BDF under onyx_kontiki2/. */
+&wifi {
+	vdd-0.8-cx-mx-supply = <&vreg_l5a_0p848>;
+	vdd-1.8-xo-supply = <&vreg_l9a_1p8>;
+	vdd-1.3-rfa-supply = <&vreg_l6a_1p3>;
+	vdd-3.3-ch0-supply = <&vreg_l19a_3p3>;
+	firmware-name = "onyx_kontiki2";
+	status = "okay";
+};
+
+/*
+ * WCN3990 Bluetooth HCI over 4-wire BLSP2 UART1 (stock uart@c1af000, GPIO 16-19).
+ * Uses pinctrl pin groups (msm_pinconf_ops), unaffected by gpiolib valid_mask.
+ */
+&blsp2_uart1 {
+	status = "okay";
+
+	bluetooth {
+		compatible = "qcom,wcn3990-bt";
+		vddio-supply = <&vreg_l13a_1p8>;
+		vddxo-supply = <&vreg_l9a_1p8>;
+		vddrf-supply = <&vreg_l6a_1p3>;
+		vddch0-supply = <&vreg_l19a_3p3>;
+		max-speed = <3200000>;
+	};
+};

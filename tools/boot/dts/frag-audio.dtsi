@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// ADSP + Q6 + Secondary MI2S + AW88194 mono speaker (EXPERIMENTAL: offline only).
+// Needs the audio kernel patch group and firmware from the modem partition.
+// GPIO 65 (AW88194 reset) is a normal TLMM line under the <8 4> mask; the old
+// audio branch's <0 65>,<66 48> mask is intentionally not carried over.
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/sound/qcom,q6asm.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+#include "bus-blsp-i2c4.dtsi"
+/* Required by &q6asmdai (iommus = <&lpass_smmu 1>). */
+&lpass_smmu {
+	status = "okay";
+};
+
+/*
+ * Qualcomm Hexagon ADSP remoteproc (qcom_q6v5_pas): hosts Q6AFE/Q6ASM/Q6ADM.
+ * Firmware (adsp.mdt + adsp.b00..b21) comes from the device modem partition.
+ */
+&adsp_pil {
+	firmware-name = "qcom/sdm636/onyx/kontiki2/adsp.mdt";
+	status = "okay";
+};
+
+/* Stock qcom,msm-dai-q6-mi2s-sec: dev-id 1 (SECONDARY_MI2S_RX), rx-lines = 0x2 (SD1). */
+&q6afedai {
+	dai@12 {
+		reg = <SECONDARY_MI2S_RX>;
+		qcom,sd-lines = <1>;
+	};
+};
+
+&q6asmdai {
+	dai@0 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
+		direction = <Q6ASM_DAI_RX>;
+	};
+};
+/*
+ * Stock i2c@c178000 hosts aw881xx_smartpa@34 (left, mono); @35 (right) is
+ * disabled in the stock DT (onyx,audio-spk-mono). Bus clock: bus-blsp-i2c4.dtsi.
+ */
+&blsp_i2c4 {
+	speaker_amp: audio-codec@34 {
+		compatible = "awinic,aw88194";
+		reg = <0x34>;
+		reset-gpios = <&tlmm 65 GPIO_ACTIVE_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&spk_amp_reset_default>;
+		firmware-name = "qcom/sdm636/onyx/kontiki2/aw88194_spk";
+		#sound-dai-cells = <0>;
+	};
+};
+&sound {
+	compatible = "qcom,sdm660-sndcard";
+	model = "ONYX BOOX Kon-Tiki 2";
+	pinctrl-names = "default";
+	pinctrl-0 = <&sec_mi2s_default>;
+
+	mm1-dai-link {
+		link-name = "MultiMedia1";
+
+		cpu {
+			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA1>;
+		};
+	};
+
+	speaker-dai-link {
+		link-name = "Speaker Playback";
+
+		cpu {
+			sound-dai = <&q6afedai SECONDARY_MI2S_RX>;
+		};
+
+		platform {
+			sound-dai = <&q6routing>;
+		};
+
+		codec {
+			sound-dai = <&speaker_amp>;
+		};
+	};
+};
+&tlmm {
+
+	/* SCK (gpio24), WS (gpio25), SD1 (gpio27): stock rx-lines = 0x2, 8 mA, bias-disable. */
+	sec_mi2s_default: sec-mi2s-default-state {
+		pins = "gpio24", "gpio25", "gpio27";
+		function = "sec_mi2s";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	/* Stock aw881xx_codec0_gpio: gpio65, gpio function, 2 mA, bias-pull-up. */
+	spk_amp_reset_default: spk-amp-reset-default-state {
+		pins = "gpio65";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+};

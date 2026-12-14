@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// FocalTech FT5436 on BLSP I2C4 (EXPERIMENTAL: probe sequence not yet verified on device).
+// Stock: focaltech@08, display-coords 1872x1404, IRQ TLMM 67 / RST TLMM 66,
+// VCC switch TLMM 61 (from pm660l_l3, 3.0 V), VDD switch TLMM 62 (from pm660_l11, 1.8 V).
+// Both rails are GPIO-fixed regulators with no always-on/boot-on: only the
+// touchscreen consumer enables them. pm660_l11 is shared with the E-Ink bridge.
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "bus-blsp-i2c4.dtsi"
+#define KONTIKI2_RAIL_TOUCH
+/ {
+	ts_vcc: regulator-touch-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vcc";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		vin-supply = <&vreg_l3b_3p0>;
+		gpio = <&tlmm 61 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+	ts_vdd: regulator-touch-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&vreg_l11a_1p8>;
+		gpio = <&tlmm 62 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+};
+&tlmm {
+	ts_default: ts-default-state {
+		pins = "gpio61", "gpio62", "gpio66", "gpio67";
+		function = "gpio";
+		drive-strength = <4>;
+		bias-pull-up;
+	};
+};
+&blsp_i2c4 {
+	touchscreen@08 {
+		/*
+		 * FT5436, NOT ft5426: stock chip_type 0x54360402. The kernel patch
+		 * adds the compatible (10 points, GENERIC_FT report format).
+		 * Axis orientation vs the panel is UNKNOWN until a device test.
+		 */
+		compatible = "focaltech,ft5436";
+		reg = <0x08>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <67 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 66 GPIO_ACTIVE_LOW>;
+		vcc-supply = <&ts_vcc>;
+		iovcc-supply = <&ts_vdd>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_default>;
+		touchscreen-size-x = <1872>;
+		touchscreen-size-y = <1404>;
+	};
+};

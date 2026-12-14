@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// Shared switched 1.8 V rail "onyx-vsys" (stock gpio-regulator, TLMM 40).
+// Defined ONCE here; every consumer includes this file (guarded).
+// Stock consumers: LM3630A frontlight (VERIFIED_DEVICE), the 3.3 V E-Ink
+// vddio switch (TLMM 35 -> TC358762 + MAX17135) and the camera template.
+// No always-on/boot-on: only a consumer may switch it on.
+#ifndef KONTIKI2_RAIL_ONYX_VSYS_DTSI
+#define KONTIKI2_RAIL_ONYX_VSYS_DTSI
+#include <dt-bindings/gpio/gpio.h>
+/ {
+	onyx_vsys: regulator-onyx-vsys {
+		compatible = "regulator-fixed";
+		regulator-name = "onyx-vsys";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		enable-active-high;
+		gpio = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&onyx_vsys_default>;
+	};
+};
+&tlmm {
+	/* Stock onyx_vsys_default. */
+	onyx_vsys_default: onyx-vsys-default-state {
+		pins = "gpio40";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+#endif

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// ONYX BOOX Kon-Tiki 2 (SDM636) board baseline, shared by every profile.
+//
+// Layering (see docs/integration/DEVICE_TREE_ARCHITECTURE.md):
+//   1. this file              - SoC/PMIC includes, memory, USB gadget, safe defaults
+//   2. frag-*/rail-*/bus-*    - one optional subsystem each, enabled per profile
+//   3. kontiki2-regulators    - the single place that defines RPM regulators
+//
+// Every optional or unverified block is DISABLED here. A fragment enables
+// exactly what it needs; nothing outside a fragment may flip a status.
+#include "sdm636.dtsi"
+#include "pm660.dtsi"
+#include "pm660l.dtsi"
+/ {
+	compatible = "onyx,kontiki2", "qcom,sdm636";
+	qcom,msm-id = <0x159 0>;
+	qcom,board-id = <8 0>;
+	qcom,pmic-id = <0x1001b 0x101011a 0 0
+			0x1001b 0x201011a 0 0
+			0x1001b 0x102001a 0 0>;
+	/delete-node/ memory@80000000;
+	memory {
+		device_type = "memory";
+		/* Stock DT placeholder; ABL supplies the actual RAM banks. */
+		reg = <0 0 0 0>;
+	};
+	reserved-memory {
+		/* Match the base name queried by ABL for its optional splash fixup. */
+		splash_region@9d400000 {
+			reg = <0 0x9d400000 0 0x23ff000>;
+			no-map;
+		};
+		dfps@9f7ff000 {
+			reg = <0 0x9f7ff000 0 0x1000>;
+			no-map;
+		};
+	};
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+/* Out of Kon-Tiki 2 visible RAM (ends at 0xfe9c0000); GPU stays disabled. */
+/delete-node/ &zap_shader_region;
+/* USB gadget (NCM/SSH) is the only verified host link. */
+&qusb2phy0 {
+	status = "okay";
+	vdd-supply = <&vreg_l1b_0p925>;
+	vdda-pll-supply = <&vreg_l10a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l7b_3p125>;
+};
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+&usb3_dwc3 {
+	maximum-speed = "high-speed";
+	phys = <&qusb2phy0>;
+	phy-names = "usb2-phy";
+	dr_mode = "peripheral";
+};
+&tlmm {
+	/*
+	 * VERIFIED_DEVICE (M4): reserve only BLSP3 (GPIO 8-11), matching the
+	 * SDM636/Note Air 1 TZ/XPU ownership. The `recovery` profile keeps the
+	 * conservative <0 114> mask instead.
+	 */
+	gpio-reserved-ranges = <8 4>;
+};
+/* Disabled by default; each is enabled only by its own fragment. */
+&usb3_qmpphy { status = "disabled"; };
+&usb2 { status = "disabled"; };
+&sdhc_1 { status = "disabled"; };
+&sdhc_2 { status = "disabled"; };
+&mdss { status = "disabled"; };
+&adreno_gpu { status = "disabled"; };
+&venus { status = "disabled"; };
+&remoteproc_mss { status = "disabled"; };
+&adsp_pil { status = "disabled"; };

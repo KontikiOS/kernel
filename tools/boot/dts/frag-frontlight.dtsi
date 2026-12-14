@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// LM3630A dual-channel frontlight on BLSP I2C6 (VERIFIED_DEVICE, M6).
+// Safety invariants (enforced by tools/boot/test_integration_dt.py):
+//   - led-max-microamp = <12500> on BOTH banks (stock lm3630,max_current 0x0a)
+//   - default-brightness = <0>: the light never turns on by itself
+//   - VDD comes from onyx-vsys, which has no always-on/boot-on
+//   - no gpio-hog, no wakeup-source
+#include <dt-bindings/gpio/gpio.h>
+#include "rail-onyx-vsys.dtsi"
+&blsp_i2c6 {
+	status = "okay";
+	lm3630a@38 {
+		compatible = "ti,lm3630a";
+		reg = <0x38>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		vdd-supply = <&onyx_vsys>;
+		enable-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;
+		/*
+		 * VERIFIED_DEVICE: Bank A (led@0) is warm amber and Bank B (led@1)
+		 * is cold white on Kon-Tiki 2 (opposite of the stock bank_swap
+		 * inference). 12.5 mA matches stock lm3630,max_current = <0x0a>.
+		 */
+		led@0 {
+			reg = <0>;
+			label = "warm";
+			default-brightness = <0>;
+			led-max-microamp = <12500>;
+		};
+		led@1 {
+			reg = <1>;
+			label = "white";
+			default-brightness = <0>;
+			led-max-microamp = <12500>;
+		};
+	};
+};
