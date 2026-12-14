@@ -13,8 +13,8 @@ without the Debian prerequisites impossible.
 | `base` | recovery + `<8 4>`, SW_LID, RPM power domains, thermal, VADC | `VERIFIED_DEVICE` | M4 + M5 |
 | `peripherals` | base + LM3630A (12.5 mA, dark at boot), Power/Back keys, PM660L LPG LED | `VERIFIED_DEVICE` | M6; first build with SW_LID in the same image |
 | `storage-ro` | base + eMMC HS400, `MMC_RO_GUARD_LOCKED` | `VERIFIED_DEVICE` | M5 storage |
-| `integrated` | peripherals + eMMC | `COMPONENTS_VERIFIED` | **first combined image**; run the runbook before calling it verified |
-| `experimental-touchscreen` | peripherals + FT5436 | `EXPERIMENTAL` | probe fix is offline only |
+| `integrated` | peripherals + eMMC | `VERIFIED_DEVICE` (QA 2026-12-14, 31-min soak) | combined image booted on hardware; open caveat: SDHCI `Reset 0x1 never completed` at 0.378 s |
+| `experimental-touchscreen` | peripherals + FT5436 | `EXPERIMENTAL` | device probe FAIL (ENXIO); chip-id/pinctrl changes are offline and do not fix it |
 | `experimental-battery` | peripherals + monitor-only fuel gauge + RRADC | `EXPERIMENTAL` | no charger driver |
 | `experimental-wireless` | peripherals + WCN3990 Wi-Fi/BT | `EXPERIMENTAL` | needs modem firmware |
 | `experimental-audio` | peripherals + ADSP + AW88194 | `EXPERIMENTAL` | needs ADSP firmware |
@@ -22,6 +22,7 @@ without the Debian prerequisites impossible.
 | `eink-probe` | peripherals + stage-0 E-Ink bus diagnostic (I2C8 + bridge/PMIC nodes only) | `EXPERIMENTAL` | no panel, no rails, no GPIO driven; runbook stage H0e before `experimental-eink` |
 | `charging-monitor` | peripherals + battery + monitor-only SMB2 | `EXPERIMENTAL` | the only profile that may build `CHARGER_QCOM_SMB2`; active control compiled out everywhere |
 | `idle-safe` | peripherals + battery + retention-only cpuidle + RTC | `EXPERIMENTAL` | no suspend, no deep idle states, no wakeup-source |
+| `diag-touchscreen` | experimental-touchscreen + read-only power/reset/QUP diagnostic (patch 0020) | `EXPERIMENTAL` | no storage; first profile for the next supervised session |
 | `experimental-dvfs-ro` | peripherals + read-only OSM/CPRh/PLL diagnostic | `EXPERIMENTAL` | lazy debugfs reads only; no cpufreq policies, no writes, no storage |
 | `experimental-dvfs-active` | - | `BLOCKED` | refuses to build: OSM ownership/CPRh/clocks unproven (M5 Stage 2) |
 
