@@ -1,0 +1,61 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] drm/msm/dsi: post_disable undoes only a successful pre_enable
+
+After a DSI PHY/PLL lock failure on modeset, pre_enable's error path
+already powers the PHY off and disables the link. post_disable then
+disabled a never-enabled IRQ, double-disabled the PHY regulators and
+underflowed the PHY runtime PM vote, leaving later link bring-ups broken
+(the failure mode recorded in GlassineOS linux commit fad404cd67a9).
+Track link_powered from a successful pre_enable and make post_disable a
+no-op when the link was never powered.
+
+Evidence: OFFLINE (ported from GlassineOS linux, 6.12 context).
+
+diff --git a/drivers/gpu/drm/msm/dsi/dsi.h b/drivers/gpu/drm/msm/dsi/dsi.h
+--- a/drivers/gpu/drm/msm/dsi/dsi.h
++++ b/drivers/gpu/drm/msm/dsi/dsi.h
+@@ -43,6 +43,8 @@
+ 
+ 	struct device *phy_dev;
+ 	bool phy_enabled;
++	/* pre_enable powered the link up; post_disable undoes only that */
++	bool link_powered;
+ 
+ 	int id;
+ };
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_manager.c b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+--- a/drivers/gpu/drm/msm/dsi/dsi_manager.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_manager.c
+@@ -285,6 +285,7 @@
+ 		dev_err(&msm_dsi->pdev->dev, "Power on failed: %d\n", ret);
+ 		return;
+ 	}
++	msm_dsi->link_powered = true;
+ 
+ 	ret = msm_dsi_host_enable(host);
+ 	if (ret) {
+@@ -306,6 +307,7 @@
+ 	msm_dsi_host_disable(host);
+ host_en_fail:
+ 	dsi_mgr_bridge_power_off(bridge);
++	msm_dsi->link_powered = false;
+ }
+ 
+ void msm_dsi_manager_tpg_enable(void)
+@@ -340,6 +342,16 @@
+ 	if (is_bonded_dsi && !IS_MASTER_DSI_LINK(id))
+ 		goto disable_phy;
+ 
++	/*
++	 * Undo only what pre_enable actually powered up. A failed PLL lock or
++	 * host power-on already turned the PHY off; doing it again would
++	 * disable a never-enabled IRQ, double-disable the PHY regulators and
++	 * underflow the PHY runtime PM vote.
++	 */
++	if (!msm_dsi->link_powered)
++		return;
++	msm_dsi->link_powered = false;
++
+ 	ret = msm_dsi_host_disable(host);
+ 	if (ret)
+ 		pr_err("%s: host %d disable failed, %d\n", __func__, id, ret);

@@ -48,10 +48,10 @@ index 987a087..72e4d52 100644
  obj-$(CONFIG_DRM_PANEL_AUO_A030JTN01) += panel-auo-a030jtn01.o
 diff --git a/drivers/gpu/drm/panel/panel-onyx-k2-link.c b/drivers/gpu/drm/panel/panel-onyx-k2-link.c
 new file mode 100644
-index 0000000..55dd6f1
+index 0000000..b5ddaf8
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-onyx-k2-link.c
-@@ -0,0 +1,630 @@
+@@ -0,0 +1,765 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Onyx Boox Kon-Tiki 2 e-ink wire link (EXPERIMENTAL, OFFLINE only).
@@ -67,7 +67,8 @@ index 0000000..55dd6f1
 + *    bit fields are UNKNOWN upstream; the value is written because the
 + *    factory table contains it, and only on bridge bring-up (prepare).
 + *  - GPIO map (factory DTB): osc 55, mode0 43, reset 42 (active-low),
-+ *    vddc enable 45, MAX17135 power-good 52. vdd1v8 = pm660_l11,
++ *    vddc enable 45, MAX17135 power-good 52, wakeup 93, VCOM_CTRL 106.
++ *    vdd1v8 = pm660_l11,
 + *    vddio = 3.3 V switch on TLMM 35 (input onyx-vsys), PMIC vdd = 3.0 V.
 + *  - MAX17135 power-up/down timing bytes {0,10,20,25} / {0,3,10,20} match
 + *    the factory DT values. The calibrated VCOM (DVR register 0x08) is NOT
@@ -77,17 +78,21 @@ index 0000000..55dd6f1
 + *  - The ONLY register ever written is ENABLE (0x09), bits 0 (EN) and
 + *    1 (VCOM_EN) only. Never 0x08 (VCOM DVR) or 0x0C (PROGRAM -> NVM), and
 + *    never the timing registers 0x10-0x17: a mismatch is a refusal, stock
-+ *    would reprogram NVM.
++ *    would reprogram NVM. ENABLE is read (and must be 0) before VDD (V3P3)
++ *    is enabled, so a retained/stale enable bit cannot raise HV on power-up.
 + *  - High voltage additionally requires ALL of: module parameter hv=1
 + *    (default off), a DT property onyx,expected-vcom-dvr that matches the
 + *    DVR read from the PMIC, stock timing bytes, stock product ID, ENABLE
-+ *    already 0, FAULT 0, power-good seen, and the DSI link clocks running
-+ *    at the mode rate (when the DT provides them). The shipped DT fragment
++ *    already 0, FAULT 0, power-good seen, and both DSI link clocks enabled
++ *    at the mode rate (refused if the DT does not provide them). The shipped DT fragment
 + *    sets no expected-vcom-dvr, so HV cannot arm at all until the real
 + *    factory DVR is read on hardware and entered into the DT by hand.
 + *  - With hv=0 (default) enable runs the same checks READ-ONLY (under the
 + *    3.0 V PMIC supply) and logs the DVR/timing values; rails stay off.
-+ *  - A delayed-work backstop forces the rails off hv_max_ms after rails-up.
++ *  - Enable refuses HV unless the bridge prepare succeeded and both DSI link
++ *    clocks are enabled at the mode rate; a missing POK is always fatal.
++ *  - A delayed-work backstop forces the rails off hv_max_ms after rails-up;
++ *    if rails-off cannot be confirmed it re-arms until it can.
 + *
 + * The "panel" presents the software-TCON wire geometry (285x1423 RGB888,
 + * command mode, 2 lanes) to the DSI host: one DRM commit = one wire frame,
@@ -98,6 +103,7 @@ index 0000000..55dd6f1
 + */
 +
 +#include <linux/clk.h>
++#include <linux/clk-provider.h>
 +#include <linux/delay.h>
 +#include <linux/gpio/consumer.h>
 +#include <linux/i2c.h>
@@ -178,6 +184,7 @@ index 0000000..55dd6f1
 +	struct device *dev;
 +	struct i2c_client *tc, *pmic;
 +	struct gpio_desc *osc, *mode0, *reset, *vddc, *pwrgood;
++	struct gpio_desc *wakeup, *vcom_ctrl;
 +	struct regulator *vdd1v8, *vddio, *v3p3;
 +	struct clk *pclk, *byte;	/* the DSI host's link clocks (optional) */
 +	struct mutex lock;		/* rails */
@@ -200,8 +207,8 @@ index 0000000..55dd6f1
 +		.vsync_start = 1423 + 1,
 +		.vsync_end = 1423 + 2,
 +		.vtotal = 1426,
-+		.width_mm = 210,
-+		.height_mm = 157,
++		.width_mm = 158,	/* factory qcom,mdss-pan-physical-width-dimension 0x9e */
++		.height_mm = 119,	/* factory qcom,mdss-pan-physical-height-dimension 0x77 */
 +		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
 +	};
 +}
@@ -331,23 +338,53 @@ index 0000000..55dd6f1
 +	return ret;
 +}
 +
-+static void k2_rails_down(struct k2_link *ctx)
++/*
++ * Turn the HV rails off. Returns 0 only when either the PMIC ENABLE bits are
++ * read back clear or V3P3 was actually disabled; otherwise keeps rails_up set
++ * so the caller can re-arm the backstop and logs the unconfirmed state.
++ */
++static int k2_rails_down(struct k2_link *ctx)
 +{
-+	int ret;
++	int v, ret = 0, disable_ret = 0;
++	bool bits_off;
 +
 +	lockdep_assert_held(&ctx->lock);
 +	if (!ctx->rails_up)
-+		return;
-+	ret = max_enable_bits(ctx, 0, MAX_VCOM_EN);
-+	if (!ret)
-+		ret = max_enable_bits(ctx, 0, MAX_EN);
-+	if (ret)
-+		dev_err(ctx->dev, "MAX17135 rails off FAILED: %d\n", ret);
++		return 0;
++
++	if (max_enable_bits(ctx, 0, MAX_VCOM_EN) ||
++	    max_enable_bits(ctx, 0, MAX_EN))
++		ret = -EIO;
++	v = max_read(ctx, MAX_ENABLE);
++	bits_off = v >= 0 && !(v & (MAX_EN | MAX_VCOM_EN));
++	if (!bits_off) {
++		dev_err(ctx->dev, "MAX17135 ENABLE=0x%x after rails-off\n", v);
++		ret = -EIO;
++	}
 +	msleep(MAX_WAIT_MS);
-+	regulator_disable(ctx->v3p3);
++	disable_ret = regulator_disable(ctx->v3p3);
++	if (disable_ret)
++		dev_err(ctx->dev, "MAX17135 V3P3 off failed: %d\n", disable_ret);
++
++	if (!bits_off && disable_ret) {
++		dev_err(ctx->dev, "MAX17135 rails off NOT confirmed (ENABLE=0x%x, V3P3=%d)\n",
++			v, disable_ret);
++		return -EIO;
++	}
++	if (!bits_off)
++		dev_warn(ctx->dev, "MAX17135 rails off by V3P3 removal; ENABLE not read back\n");
++	else if (ret || disable_ret)
++		dev_warn(ctx->dev, "MAX17135 ENABLE clear but power-down reported errors\n");
 +	ctx->rails_up = false;
 +	hv_on = false;
 +	dev_info(ctx->dev, "MAX17135 rails down\n");
++	return 0;
++}
++
++static void k2_rails_down_retry(struct k2_link *ctx)
++{
++	if (k2_rails_down(ctx))
++		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
 +}
 +
 +/*
@@ -355,46 +392,68 @@ index 0000000..55dd6f1
 + * DVR check additionally needs the DT expectation (ctx->expected_dvr),
 + * which the shipped fragment deliberately does not provide.
 + */
++/* Must be read before V3P3/VDD is enabled: a stale enable bit must not arm HV. */
++static int k2_enable_off_precheck(struct k2_link *ctx)
++{
++	int v = max_read(ctx, MAX_ENABLE);
++
++	if (v < 0) {
++		dev_err(ctx->dev, "MAX17135 ENABLE read before V3P3 failed: %d; leaving V3P3 off\n", v);
++		return v;
++	}
++	if (v & (MAX_EN | MAX_VCOM_EN)) {
++		dev_err(ctx->dev, "MAX17135 ENABLE=0x%x before V3P3: refusing to power PMIC VDD\n", v);
++		return -EBUSY;
++	}
++	return 0;
++}
++
 +static int k2_pmic_check(struct k2_link *ctx)
 +{
-+	int i, v;
++	int i, v, id, rev, dvr, enable, fault;
++	bool ok = true;
 +
-+	v = max_read(ctx, MAX_PRODUCT_ID);
-+	if (v != 'M' || max_read(ctx, MAX_PRODUCT_REV) != 0) {
-+		dev_err(ctx->dev, "MAX17135 id 0x%x: not the stock part\n", v);
-+		return -ENODEV;
++	/* Read and log every fact first: hv=0 diagnostics must not stop at DVR. */
++	id = max_read(ctx, MAX_PRODUCT_ID);
++	rev = max_read(ctx, MAX_PRODUCT_REV);
++	dvr = max_read(ctx, MAX_DVR);
++	enable = max_read(ctx, MAX_ENABLE);
++	fault = max_read(ctx, MAX_FAULT);
++	v = max_read(ctx, MAX_TEMP);
++	temperature = v < 0 || v == 0x7f ? -128 : (s8)v;
++
++	dev_info(ctx->dev, "MAX17135 id=0x%02x rev=0x%02x DVR=0x%02x ENABLE=0x%02x FAULT=0x%02x temp=%d\n",
++		 id, rev, dvr, enable, fault, temperature);
++	if (id != 'M' || rev != 0) {
++		dev_err(ctx->dev, "MAX17135 id 0x%x/0x%x: not the stock part\n", id, rev);
++		ok = false;
 +	}
-+	v = max_read(ctx, MAX_DVR);
-+	if (v < 0)
-+		return v;
-+	dev_info(ctx->dev, "MAX17135 VCOM DVR = 0x%02x (expected %s)\n", v,
++	dev_info(ctx->dev, "MAX17135 VCOM DVR = 0x%02x (expected %s)\n", dvr,
 +		 ctx->expected_dvr < 0 ? "unset in DT: HV refused" :
-+		 ctx->expected_dvr == v ? "matches DT" : "MISMATCHES DT");
-+	if (ctx->expected_dvr < 0 || v != ctx->expected_dvr) {
-+		dev_err(ctx->dev, "MAX17135 VCOM DVR 0x%x not confirmed by DT: refusing HV\n", v);
-+		return -EINVAL;
++		 ctx->expected_dvr == dvr ? "matches DT" : "MISMATCHES DT");
++	if (ctx->expected_dvr < 0 || dvr != ctx->expected_dvr) {
++		dev_err(ctx->dev, "MAX17135 VCOM DVR 0x%x not confirmed by DT: refusing HV\n", dvr);
++		ok = false;
 +	}
 +	for (i = 0; i < 8; i++) {
 +		v = max_read(ctx, MAX_TIMING1 + i);
++		dev_info(ctx->dev, "MAX17135 timing%d = %d (stock %d)\n",
++			 i + 1, v, max_timings_stock[i]);
 +		if (v != max_timings_stock[i]) {
 +			dev_err(ctx->dev, "MAX17135 timing%d = %d != stock %d: refusing\n",
 +				i + 1, v, max_timings_stock[i]);
-+			return -EINVAL;
++			ok = false;
 +		}
 +	}
-+	v = max_read(ctx, MAX_ENABLE);
-+	if (v < 0 || (v & (MAX_EN | MAX_VCOM_EN))) {
-+		dev_err(ctx->dev, "MAX17135 ENABLE = 0x%x before rails-up: refusing\n", v);
-+		return -EINVAL;
++	if (enable < 0 || (enable & (MAX_EN | MAX_VCOM_EN))) {
++		dev_err(ctx->dev, "MAX17135 ENABLE = 0x%x before rails-up: refusing\n", enable);
++		ok = false;
 +	}
-+	v = max_read(ctx, MAX_FAULT);
-+	if (v != 0) {
-+		dev_err(ctx->dev, "MAX17135 FAULT = 0x%x: refusing\n", v);
-+		return -EIO;
++	if (fault != 0) {
++		dev_err(ctx->dev, "MAX17135 FAULT = 0x%x: refusing\n", fault);
++		ok = false;
 +	}
-+	v = max_read(ctx, MAX_TEMP);
-+	temperature = v < 0 || v == 0x7f ? -128 : (s8)v;
-+	return 0;
++	return ok ? 0 : -EINVAL;
 +}
 +
 +static int k2_rails_up(struct k2_link *ctx)
@@ -402,6 +461,9 @@ index 0000000..55dd6f1
 +	int i, v, ret;
 +
 +	lockdep_assert_held(&ctx->lock);
++	ret = k2_enable_off_precheck(ctx);
++	if (ret)
++		return ret;
 +	ret = regulator_enable(ctx->v3p3);
 +	if (ret)
 +		return ret;
@@ -413,6 +475,7 @@ index 0000000..55dd6f1
 +	ret = max_enable_bits(ctx, MAX_EN, 0);
 +	if (ret)
 +		goto fail;
++	hv_on = true;		/* EN written: rails may rise from here on */
 +	for (i = 0; i < MAX_WAIT_MS * 20; i++) {
 +		if (gpiod_get_value_cansleep(ctx->pwrgood) > 0)
 +			break;
@@ -420,22 +483,32 @@ index 0000000..55dd6f1
 +	}
 +	if (i == MAX_WAIT_MS * 20) {
 +		v = max_read(ctx, MAX_FAULT);
-+		if (v < 0 || !(v & BIT(7))) {
-+			dev_err(ctx->dev, "MAX17135 no power good (FAULT 0x%x)\n", v);
-+			ret = -ETIMEDOUT;
-+			goto fail;
-+		}
++		dev_err(ctx->dev, "MAX17135 no power good within %u ms (FAULT 0x%x): refusing HV\n",
++			MAX_WAIT_MS * 20, v);
++		ret = -ETIMEDOUT;
++		goto fail;
 +	}
 +	ret = max_enable_bits(ctx, MAX_VCOM_EN, 0);
 +	if (ret)
 +		goto fail;
-+	hv_on = true;
++	v = max_read(ctx, MAX_ENABLE);
++	if (v < 0 || (v & (MAX_EN | MAX_VCOM_EN)) != (MAX_EN | MAX_VCOM_EN)) {
++		dev_err(ctx->dev, "MAX17135 ENABLE = 0x%x after VCOM_EN: refusing\n", v);
++		ret = -EIO;
++		goto fail;
++	}
++	v = max_read(ctx, MAX_FAULT);
++	if (v != 0) {
++		dev_err(ctx->dev, "MAX17135 FAULT = 0x%x after VCOM_EN: refusing\n", v);
++		ret = -EIO;
++		goto fail;
++	}
 +	mod_delayed_work(system_wq, &ctx->hv_timeout,
 +			 msecs_to_jiffies(clamp(hv_max_ms, 100u, 30000u)));
 +	dev_info(ctx->dev, "MAX17135 rails up (power good after %d ms)\n", i);
 +	return 0;
 +fail:
-+	k2_rails_down(ctx);
++	k2_rails_down_retry(ctx);
 +	return ret;
 +}
 +
@@ -446,7 +519,8 @@ index 0000000..55dd6f1
 +	mutex_lock(&ctx->lock);
 +	if (ctx->rails_up) {
 +		dev_warn(ctx->dev, "HV on longer than %u ms: forcing rails off\n", hv_max_ms);
-+		k2_rails_down(ctx);
++		gpiod_set_value_cansleep(ctx->mode0, 0);
++		k2_rails_down_retry(ctx);
 +	}
 +	mutex_unlock(&ctx->lock);
 +}
@@ -462,19 +536,26 @@ index 0000000..55dd6f1
 +static int k2_link_prepare(struct drm_panel *panel)
 +{
 +	struct k2_link *ctx = container_of(panel, struct k2_link, panel);
++	int ret;
 +
-+	return k2_bridge_up(ctx);
++	mutex_lock(&ctx->lock);
++	ret = k2_bridge_up(ctx);
++	mutex_unlock(&ctx->lock);
++	return ret;
 +}
 +
-+/* the DSI link is really up: link clocks running, pclk at the mode's rate */
++/* the DSI link is really up: link clocks enabled and at the mode's rate */
 +static int k2_link_check(struct k2_link *ctx)
 +{
 +	struct drm_display_mode m;
-+	unsigned long want, rate;
++	unsigned long want, want_byte, rate, byte_rate;
 +
-+	if (!ctx->pclk || !ctx->byte)
-+		return 0;
-+	if (!clk_get_rate(ctx->pclk) || !clk_get_rate(ctx->byte)) {
++	if (!ctx->pclk || !ctx->byte) {
++		link_refusals++;
++		dev_err(ctx->dev, "DSI link clocks missing from DT: rails stay off\n");
++		return -ENODEV;
++	}
++	if (!__clk_is_enabled(ctx->pclk) || !__clk_is_enabled(ctx->byte)) {
 +		link_refusals++;
 +		dev_err(ctx->dev, "DSI link clocks off (host power-on failed?): rails stay off\n");
 +		return -EIO;
@@ -482,9 +563,19 @@ index 0000000..55dd6f1
 +	k2_link_fill_mode(&m);
 +	want = m.clock * 1000UL;
 +	rate = clk_get_rate(ctx->pclk);
-+	if (rate < want - want / 33 || rate > want + want / 33) {
++	if (!rate || rate < want - want / 33 || rate > want + want / 33) {
 +		link_refusals++;
 +		dev_err(ctx->dev, "DSI pclk %lu Hz, mode wants %lu: rails stay off\n", rate, want);
++		return -EIO;
++	}
++	/* RGB888 on 2 lanes: byte clock = bpp/(8*lanes) * pclk = 3/2 pclk */
++	want_byte = rate * 3 / 2;
++	byte_rate = clk_get_rate(ctx->byte);
++	if (!byte_rate || byte_rate < want_byte - want_byte / 33 ||
++	    byte_rate > want_byte + want_byte / 33) {
++		link_refusals++;
++		dev_err(ctx->dev, "DSI byte clock %lu Hz, mode wants ~%lu: rails stay off\n",
++			byte_rate, want_byte);
 +		return -EIO;
 +	}
 +	return 0;
@@ -495,21 +586,41 @@ index 0000000..55dd6f1
 +	struct k2_link *ctx = container_of(panel, struct k2_link, panel);
 +	int ret = 0;
 +
-+	gpiod_set_value_cansleep(ctx->mode0, 1);	/* DBI-B: stock output_enable(1) */
 +	mutex_lock(&ctx->lock);
++	if (!ctx->bridge_up) {
++		dev_err(ctx->dev, "TC358762 bridge is not up: refusing enable\n");
++		mutex_unlock(&ctx->lock);
++		return -ENODEV;
++	}
++	gpiod_set_value_cansleep(ctx->mode0, 1);	/* DBI-B: stock output_enable(1) */
 +	if (hv) {
 +		ret = k2_link_check(ctx);
 +		if (!ret)
 +			ret = k2_rails_up(ctx);
-+		if (ret)
++		if (ret) {
 +			dev_err(ctx->dev, "hv=1 requested but refused/failed (%d): rails stay off\n", ret);
-+	} else if (!regulator_enable(ctx->v3p3)) {
-+		/* hv off: the same pre-flight checks, read-only */
-+		ret = k2_pmic_check(ctx);
-+		regulator_disable(ctx->v3p3);
-+		dev_info(ctx->dev, "hv=0: rails stay off; MAX17135 pre-flight %s (%d)\n",
-+			 ret ? "FAILED (expected until DVR is confirmed)" : "ok", ret);
-+		ret = 0;
++			gpiod_set_value_cansleep(ctx->mode0, 0);
++		}
++	} else {
++		ret = k2_enable_off_precheck(ctx);
++		if (ret) {
++			dev_info(ctx->dev, "hv=0: rails stay off; MAX17135 pre-flight SKIPPED (V3P3 left off: %d)\n", ret);
++			ret = 0;
++		} else {
++			ret = regulator_enable(ctx->v3p3);
++			if (ret) {
++				dev_warn(ctx->dev, "hv=0: V3P3 on failed (%d): pre-flight skipped\n", ret);
++				ret = 0;
++			} else {
++				/* hv off: the same pre-flight checks, read-only */
++				ret = k2_pmic_check(ctx);
++				if (regulator_disable(ctx->v3p3))
++					dev_warn(ctx->dev, "hv=0: V3P3 off failed\n");
++				dev_info(ctx->dev, "hv=0: rails stay off; MAX17135 pre-flight %s (%d)\n",
++					 ret ? "FAILED (expected until DVR is confirmed)" : "ok", ret);
++				ret = 0;
++			}
++		}
 +	}
 +	mutex_unlock(&ctx->lock);
 +	return ret;
@@ -518,20 +629,36 @@ index 0000000..55dd6f1
 +static int k2_link_disable(struct drm_panel *panel)
 +{
 +	struct k2_link *ctx = container_of(panel, struct k2_link, panel);
++	int ret;
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
-+	k2_rails_down(ctx);
-+	mutex_unlock(&ctx->lock);
++	ret = k2_rails_down(ctx);
++	if (ret) {
++		dev_err(ctx->dev, "rails off not confirmed on disable: retrying\n");
++		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
++	}
 +	gpiod_set_value_cansleep(ctx->mode0, 0);	/* stock frame_done: output_enable(0) */
-+	return 0;
++	mutex_unlock(&ctx->lock);
++	return ret;
 +}
 +
 +static int k2_link_unprepare(struct drm_panel *panel)
 +{
 +	struct k2_link *ctx = container_of(panel, struct k2_link, panel);
++	int ret;
 +
++	cancel_delayed_work_sync(&ctx->hv_timeout);
++	mutex_lock(&ctx->lock);
++	ret = k2_rails_down(ctx);
++	if (ret) {
++		dev_err(ctx->dev, "rails off not confirmed on unprepare: keeping bridge powered for retry\n");
++		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
++		mutex_unlock(&ctx->lock);
++		return ret;
++	}
 +	k2_bridge_down(ctx);
++	mutex_unlock(&ctx->lock);
 +	return 0;
 +}
 +
@@ -607,9 +734,14 @@ index 0000000..55dd6f1
 +	ctx->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 +	ctx->vddc = devm_gpiod_get(dev, "vddc", GPIOD_OUT_LOW);
 +	ctx->pwrgood = devm_gpiod_get(dev, "pmic-pwrgood", GPIOD_IN);
++	ctx->wakeup = devm_gpiod_get_optional(dev, "pmic-wakeup", GPIOD_OUT_LOW);
++	ctx->vcom_ctrl = devm_gpiod_get_optional(dev, "pmic-vcom-ctrl", GPIOD_OUT_LOW);
 +	if (IS_ERR(ctx->osc) || IS_ERR(ctx->mode0) || IS_ERR(ctx->reset) ||
-+	    IS_ERR(ctx->vddc) || IS_ERR(ctx->pwrgood))
++	    IS_ERR(ctx->vddc) || IS_ERR(ctx->pwrgood) ||
++	    IS_ERR(ctx->wakeup) || IS_ERR(ctx->vcom_ctrl))
 +		return dev_err_probe(dev, -EINVAL, "gpios\n");
++	if (!ctx->wakeup || !ctx->vcom_ctrl)
++		dev_warn(dev, "MAX17135 wakeup/VCOM_CTRL pins not described\n");
 +	ctx->vdd1v8 = devm_regulator_get(dev, "vdd1v8");
 +	ctx->vddio = devm_regulator_get(dev, "vddio");
 +	ctx->v3p3 = devm_regulator_get(dev, "v3p3");
@@ -618,7 +750,7 @@ index 0000000..55dd6f1
 +	if (IS_ERR(ctx->pclk) || IS_ERR(ctx->byte))
 +		return dev_err_probe(dev, -EPROBE_DEFER, "link clocks\n");
 +	if (!ctx->pclk || !ctx->byte)
-+		dev_warn(dev, "no DSI link clocks in DT: HV is not gated on the link\n");
++		dev_warn(dev, "no DSI link clocks in DT: HV will be refused\n");
 +	if (IS_ERR(ctx->vdd1v8) || IS_ERR(ctx->vddio) || IS_ERR(ctx->v3p3))
 +		return dev_err_probe(dev, -EPROBE_DEFER, "supplies\n");
 +
@@ -646,9 +778,10 @@ index 0000000..55dd6f1
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
-+	k2_rails_down(ctx);
-+	mutex_unlock(&ctx->lock);
++	if (k2_rails_down(ctx))
++		dev_err(ctx->dev, "MAX17135 rails off not confirmed on remove\n");
 +	k2_bridge_down(ctx);
++	mutex_unlock(&ctx->lock);
 +	mipi_dsi_detach(dsi);
 +	drm_panel_remove(&ctx->panel);
 +}
@@ -659,7 +792,9 @@ index 0000000..55dd6f1
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
-+	k2_rails_down(ctx);
++	if (k2_rails_down(ctx))
++		dev_err(ctx->dev, "MAX17135 rails off not confirmed on shutdown\n");
++	k2_bridge_down(ctx);
 +	mutex_unlock(&ctx->lock);
 +}
 +

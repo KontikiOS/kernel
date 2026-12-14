@@ -142,7 +142,7 @@
   },
   {
    "file": "0015-drm-panel-onyx-k2-eink-link.patch",
-   "sha256": "61192581398b3c196f538052acda9e708899c73be6175c845a3d36d99fce375d",
+   "sha256": "f3c6ae1649d2cdb71443e81e862aa6a1ba3a86b079775b67ee8410c07e3a08cb",
    "groups": [
     "eink"
    ],
@@ -156,6 +156,15 @@
     "eink"
    ],
    "source": "eink-bringup@20f2041 (adapted from GlassineOS linux dsi_host.c GRB-swap hunk; renumbered from 0015)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0017-drm-msm-dsi-post-disable-only-powered.patch",
+   "sha256": "25f739b1906b46ea923e35580471509d6075740e3826a5ea6006983e33caea84",
+   "groups": [
+    "eink"
+   ],
+   "source": "GlassineOS linux fad404cd67a9 (drm/msm dsi: post_disable undoes only a successful pre_enable); eink-audit@53d8c56, renumbered from 0016",
    "evidence": "OFFLINE"
   }
  ]
