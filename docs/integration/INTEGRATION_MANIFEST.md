@@ -45,3 +45,13 @@ path). Appeared during integration, belongs to another agent, active charging is
 
 `integrated` = `debian-ram`, `opp-thermal`, `lid`, `peripherals` (frontlight 12.5 mA / keys / LED),
 `emmc-ro` (HS400, `MMC_RO_GUARD_LOCKED`). Experimental drivers are in separate profiles without eMMC.
+
+## Release build
+
+`python3 tools/kbuild/kbuild.py release integrated --force` on a clean tree (`develop` `48c83b0`,
+`dirty: false`; full offline gate 94 tests, 0 skipped) produced
+`build/integrated/boot/kontiki2-integrated.img`, sha256
+`2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f`.
+An earlier build of the same inputs from a dirty tree (before the docs and the battery merge,
+which do not enter `integrated`) gave the identical digest, so two independent builds on this
+toolchain were bit-identical. The image has not been run on the device.
