@@ -1,0 +1,326 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] Input: edt-ft5x06: add FocalTech FT5436 stock probe path
+
+The ONYX BOOX Kon-Tiki 2 stock DT (focaltech,fts @ 0x08,
+focaltech,chip_type = <0x54360402>) and the stock fts_ts driver
+(Focaltech V3.2, onyx_ft5436_fw_check) identify an FT5436. Its
+working-mode report is the FT5x06 standard format (register 0x00,
+3 + 6*10 bytes, 6-byte points); see the earlier commit. This patch
+adds a separate edt_ft5436_data (10 points, .ft5436 = true) and an
+FT5436-only identify path restored from the stock driver, because
+the upstream probe fails on device at the first 0xBB read:
+
+* fts_reset_proc(200): raw reset 0 for 1 ms, raw 1, 200 ms sleep,
+  *after* both rails are enabled (onyx_tp_power). Upstream instead
+  pulses the unpowered pin (logical 0 after DBG) for 300 ms before
+  identifying, so the chip never boots.
+* fts_wait_tp_to_valid(): poll 0xA3/0xA4, 5 tries x 200 ms, until
+  both are non-zero and match fts_get_chip_types()
+  ({0x56,0xA2,0x82} / {0x58,0x22,0x22} / {0x54,0x22,0x22}).
+* fts_hid2std(): only when flags bit 11 (HID) is set, write
+  {0xEB,0xA5,0x09} to register 0x00, sleep 10 ms, read register 0x00.
+* Enter standard mode: write {0x55,0xAA} to register 0x00, sleep
+  12 ms, read back 2 bytes from register 0x90 (must be non-zero).
+
+Every stage logs its -errno. No firmware flashing, no calibration
+writes, no boot-register (0xA0/C0) writes. All other controllers
+keep the upstream 0xBB identify path untouched; .ft5436 defaults
+to false for them. The compatible is NOT aliased to ft5426.
+
+Device note: the stock driver reaches the chip with direct
+i2c_transfer() at 0x08 (3 retries, no regmap cache), DTS clock
+0x186a0 Hz, i2c4_active 12 mA pull-up. The regmap reads here are
+the same wire format (8-bit reg, repeated read).
+
+Mainline status: local bring-up patch, not submitted upstream.
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -151,6 +151,8 @@
+ 
+ struct edt_i2c_chip_data {
+ 	int  max_support_points;
++	/* FT5436-only flag: use the stock fts_ts probe sequence. */
++	bool ft5436;
+ };
+ 
+ static const struct regmap_config edt_ft5x06_i2c_regmap_config = {
+@@ -852,6 +854,189 @@
+ }
+ 
+ #endif /* CONFIG_DEBUGFS */
++
++/*
++ * Kon-Tiki 2 FT5436 (stock focaltech,chip_type = 0x54360402). The stock
++ * fts_ts driver never reads register 0xBB: after onyx_tp_power() enables
++ * both rails and fts_reset_proc(200) pulses reset (raw 0 for 1 ms, raw 1,
++ * then a 200 ms sleep), fts_wait_tp_to_valid() polls registers 0xA3/0xA4
++ * (5 tries, 200 ms apart) until both read back non-zero and match a
++ * fts_get_chip_types() entry. On a match the GPIO-line polarity bits
++ * (bits 11/10 of that entry's flags word) select whether the chip is in
++ * FT-HID mode; only then does fts_hid2std() write {0xEB,0xA5,0x09} to
++ * register 0x00, sleep 10 ms and read register 0x00 (3 bytes). Probe then
++ * writes {0x55,0xAA} ("enter standard mode") to register 0x00, sleeps
++ * 12 ms, and reads 2 bytes from register 0x90, which must be non-zero.
++ * No firmware flashing, no calibration writes. The reset pulse and the
++ * 0xA3/0xA4 wait are done here because the upstream probe resets the
++ * (unpowered) pin first and reads 0xBB immediately, which the FT5436
++ * firmware NAKs. All other controllers keep the upstream identify path.
++ */
++#define FT5436_REG_CHIP_ID_LO		0xA3
++#define FT5436_REG_CHIP_ID_HI		0xA4
++#define FT5436_REG_MODE			0x00
++#define FT5436_REG_FW_VER		0x90
++#define FT5436_PROBE_TRIES		5
++#define FT5436_PROBE_DELAY_MS		200
++
++static int edt_ft5436_reset(struct edt_ft5x06_ts_data *tsdata)
++{
++	if (!tsdata->reset_gpio)
++		return 0;
++
++	/* fts_reset_proc(): raw 0, 1 ms, raw 1, then msleep(200) by caller. */
++	gpiod_direction_output_raw(tsdata->reset_gpio, 0);
++	msleep(1);
++	gpiod_direction_output_raw(tsdata->reset_gpio, 1);
++	msleep(FT5436_PROBE_DELAY_MS);
++	return 0;
++}
++
++static int edt_ft5436_get_chip_type(struct edt_ft5x06_ts_data *tsdata,
++				    u8 id_lo, u8 id_hi, u32 *type_flags)
++{
++	/*
++	 * fts_get_chip_types() table (stock probe builds it on the stack):
++	 * {0x56,0xA2, flags 0x82}, {0x58,0x22, flags 0x22},
++	 * {0x54,0x22, flags 0x22|0x2C}. Only the firmware-word bit 10 and
++	 * HID bit 11 are used by probe, so keep the full flags word.
++	 */
++	static const struct {
++		u8 id_lo;
++		u8 id_hi;
++		u32 flags;
++	} types[] = {
++		{ 0x56, 0xa2, 0x82 },
++		{ 0x58, 0x22, 0x22 },
++		{ 0x54, 0x22, 0x22 },
++	};
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(types); i++) {
++		if (types[i].id_lo == id_lo && types[i].id_hi == id_hi) {
++			*type_flags = types[i].flags;
++			return 0;
++		}
++	}
++	dev_err(&tsdata->client->dev,
++		"ft5436: unknown chip id 0x%02x/0x%02x\n", id_lo, id_hi);
++	return -ENODEV;
++}
++
++static int edt_ft5436_hid2std(struct edt_ft5x06_ts_data *tsdata)
++{
++	static const u8 cmd[3] = { 0xEB, 0xA5, 0x09 };
++	u8 buf[3] = { 0, 0, 0 };
++	int error;
++
++	error = regmap_bulk_write(tsdata->regmap, FT5436_REG_MODE, cmd, 3);
++	if (error) {
++		dev_err(&tsdata->client->dev,
++			"ft5436: hid2std write failed: %d\n", error);
++		return error;
++	}
++	msleep(10);
++	error = regmap_bulk_read(tsdata->regmap, FT5436_REG_MODE, buf, 3);
++	if (error)
++		dev_err(&tsdata->client->dev,
++			"ft5436: hid2std read failed: %d\n", error);
++	return error;
++}
++
++static int edt_ft5436_identify(struct edt_ft5x06_ts_data *tsdata)
++{
++	struct device *dev = &tsdata->client->dev;
++	u8 id_lo = 0, id_hi = 0, fw[2] = { 0, 0 };
++	u32 type_flags = 0;
++	int error = 0;
++	int tries;
++
++	/* Step 1 (fts_reset_proc(200)): reset pulse after power-up. */
++	error = edt_ft5436_reset(tsdata);
++	if (error)
++		return error;
++	dev_info(dev, "ft5436: reset pulse done\n");
++
++	/* Step 2 (fts_wait_tp_to_valid): poll 0xA3/0xA4, 5 x 200 ms. */
++	for (tries = 0; tries < FT5436_PROBE_TRIES; tries++) {
++		unsigned int v_lo, v_hi;
++
++		error = regmap_read(tsdata->regmap, FT5436_REG_CHIP_ID_LO,
++				    &v_lo);
++		if (error) {
++			dev_warn(dev, "ft5436: read 0x%02x try %d: %d\n",
++				 FT5436_REG_CHIP_ID_LO, tries, error);
++			msleep(FT5436_PROBE_DELAY_MS);
++			continue;
++		}
++		error = regmap_read(tsdata->regmap, FT5436_REG_CHIP_ID_HI,
++				    &v_hi);
++		if (error) {
++			dev_warn(dev, "ft5436: read 0x%02x try %d: %d\n",
++				 FT5436_REG_CHIP_ID_HI, tries, error);
++			msleep(FT5436_PROBE_DELAY_MS);
++			continue;
++		}
++		id_lo = v_lo;
++		id_hi = v_hi;
++		dev_info(dev, "ft5436: chip id try %d: 0x%02x/0x%02x\n",
++			 tries, id_lo, id_hi);
++		if (!id_lo || !id_hi) {
++			msleep(FT5436_PROBE_DELAY_MS);
++			continue;
++		}
++		error = edt_ft5436_get_chip_type(tsdata, id_lo, id_hi,
++						 &type_flags);
++		if (!error)
++			break;
++		msleep(FT5436_PROBE_DELAY_MS);
++	}
++	if (error || !id_lo || !id_hi) {
++		dev_err(dev, "ft5436: chip not valid after %d tries: %d\n",
++			FT5436_PROBE_TRIES, error ? error : -ENODEV);
++		return error ? error : -ENODEV;
++	}
++	dev_info(dev, "ft5436: chip type flags 0x%x\n", type_flags);
++
++	/* Step 3 (fts_hid2std): only when HID bit 11 is set. */
++	if (type_flags & BIT(11)) {
++		error = edt_ft5436_hid2std(tsdata);
++		if (error)
++			return error;
++	}
++
++	/*
++	 * Step 4: enter standard mode. Stock writes {0x55,0xAA} to
++	 * register 0x00 and reads back register 0x90.
++	 */
++	error = regmap_bulk_write(tsdata->regmap, FT5436_REG_MODE,
++				  (u8[]){ 0x55, 0xAA }, 2);
++	if (error) {
++		dev_err(dev, "ft5436: std-mode pair write failed: %d\n",
++			error);
++		return error;
++	}
++	msleep(12);
++	error = regmap_bulk_read(tsdata->regmap, FT5436_REG_FW_VER, fw, 2);
++	if (error) {
++		dev_err(dev, "ft5436: read fw ver 0x%02x: %d\n",
++			FT5436_REG_FW_VER, error);
++		return error;
++	}
++	dev_info(dev, "ft5436: fw ver 0x%02x/0x%02x\n", fw[0], fw[1]);
++	if (!fw[0] && !fw[1]) {
++		dev_err(dev, "ft5436: fw ver readback is zero\n");
++		return -ENODEV;
++	}
++
++	tsdata->version = GENERIC_FT;
++	snprintf(tsdata->name, EDT_NAME_LEN, "ft5436 (%02x%02x)",
++		 id_lo, id_hi);
++	snprintf(tsdata->fw_version, EDT_NAME_LEN, "%02x%02x", fw[0], fw[1]);
++	dev_info(dev, "ft5436: identified %s rev %s (GENERIC_FT)\n",
++		 tsdata->name, tsdata->fw_version);
++	return 0;
++}
+ 
+ static int edt_ft5x06_ts_identify(struct i2c_client *client,
+ 				  struct edt_ft5x06_ts_data *tsdata)
+@@ -1255,11 +1440,27 @@
+ 		usleep_range(5000, 6000);
+ 	}
+ 
+-	if (tsdata->reset_gpio) {
++	/*
++	 * FT5436: the stock driver pulses reset *after* power-up
++	 * (fts_reset_proc) and then waits for 0xA3/0xA4 inside identify;
++	 * do not run the upstream pre-identify reset here.
++	 */
++	if (tsdata->reset_gpio && !chip_data->ft5436) {
+ 		usleep_range(5000, 6000);
+ 		gpiod_set_value_cansleep(tsdata->reset_gpio, 0);
+ 		msleep(300);
+-	}
++		dev_info(&client->dev, "reset pulse done (upstream)\n");
++	} else if (chip_data->ft5436) {
++		dev_info(&client->dev, "ft5436: deferring reset pulse to identify\n");
++	}
++
++	if (tsdata->reset_gpio)
++		dev_info(&client->dev, "reset gpio ready: %d\n",
++			 desc_to_gpio(tsdata->reset_gpio));
++	else
++		dev_info(&client->dev, "no reset gpio\n");
++	dev_info(&client->dev, "probe stage: regulators enabled, addr 0x%02x\n",
++		 client->addr);
+ 
+ 	input = devm_input_allocate_device(&client->dev);
+ 	if (!input) {
+@@ -1273,11 +1474,19 @@
+ 	tsdata->factory_mode = false;
+ 	i2c_set_clientdata(client, tsdata);
+ 
+-	error = edt_ft5x06_ts_identify(client, tsdata);
++	dev_info(&client->dev, "probe stage: identify start (ft5436=%d)\n",
++		 chip_data->ft5436);
++	if (chip_data->ft5436)
++		error = edt_ft5436_identify(tsdata);
++	else
++		error = edt_ft5x06_ts_identify(client, tsdata);
+ 	if (error) {
+-		dev_err(&client->dev, "touchscreen probe failed\n");
++		dev_err(&client->dev,
++			"touchscreen probe failed at identify: %d\n", error);
+ 		return error;
+ 	}
++	dev_info(&client->dev, "probe stage: identify ok, model %s\n",
++		 tsdata->name);
+ 
+ 	/*
+ 	 * Dummy read access. EP0700MLP1 returns bogus data on the first
+@@ -1499,11 +1708,18 @@
+ 	.max_support_points = 10,
+ };
+ 
++/* Kon-Tiki 2 FT5436: stock fts_ts probe sequence, see edt_ft5436_identify(). */
++static const struct edt_i2c_chip_data edt_ft5436_data = {
++	.max_support_points = 10,
++	.ft5436 = true,
++};
++
+ static const struct i2c_device_id edt_ft5x06_ts_id[] = {
+ 	{ .name = "edt-ft5x06", .driver_data = (long)&edt_ft5x06_data },
+ 	{ .name = "edt-ft5506", .driver_data = (long)&edt_ft5506_data },
+ 	{ .name = "ev-ft5726", .driver_data = (long)&edt_ft5506_data },
+ 	{ .name = "ft5452", .driver_data = (long)&edt_ft5452_data },
++	{ .name = "ft5436", .driver_data = (long)&edt_ft5436_data },
+ 	/* Note no edt- prefix for compatibility with the ft6236.c driver */
+ 	{ .name = "ft6236", .driver_data = (long)&edt_ft6236_data },
+ 	{ .name = "ft8201", .driver_data = (long)&edt_ft8201_data },
+@@ -1519,6 +1735,7 @@
+ 	{ .compatible = "edt,edt-ft5506", .data = &edt_ft5506_data },
+ 	{ .compatible = "evervision,ev-ft5726", .data = &edt_ft5506_data },
+ 	{ .compatible = "focaltech,ft5426", .data = &edt_ft5506_data },
++	{ .compatible = "focaltech,ft5436", .data = &edt_ft5436_data },
+ 	{ .compatible = "focaltech,ft5452", .data = &edt_ft5452_data },
+ 	/* Note focaltech vendor prefix for compatibility with ft6236.c */
+ 	{ .compatible = "focaltech,ft6236", .data = &edt_ft6236_data },
+--- a/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
+@@ -40,6 +40,7 @@
+       - edt,edt-ft5506
+       - evervision,ev-ft5726
+       - focaltech,ft5426
++      - focaltech,ft5436
+       - focaltech,ft5452
+       - focaltech,ft6236
+       - focaltech,ft8201
