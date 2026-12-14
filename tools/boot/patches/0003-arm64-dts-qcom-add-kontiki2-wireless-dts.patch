@@ -1,0 +1,278 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Sun, 13 Dec 2026 15:15:00 +0100
+Subject: [PATCH 3/3] arm64: dts: qcom: add Kon-Tiki 2 isolated wireless DTS
+
+Add sdm636-onyx-kontiki2-wireless.dts enabling remoteproc_mss,
+WCN3990 wifi@18800000, and blsp2_uart1 wcn3990-bt while keeping
+eMMC/SDIO, MDSS display, GPU, and ADSP disabled and preserving
+gpio-reserved-ranges = <0 114>.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+ arch/arm64/boot/dts/qcom/Makefile             |   1 +
+ .../dts/qcom/sdm636-onyx-kontiki2-wireless.dts | 242 ++++++++++++++++++
+ 2 files changed, 243 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/sdm636-onyx-kontiki2-wireless.dts
+
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 1234567890ab..abcdef012345 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -201,5 +201,6 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sdm630-sony-xperia-nile-voyager.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sdm632-fairphone-fp3.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sdm632-motorola-ocean.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sdm636-onyx-kontiki2-wireless.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sdm636-sony-xperia-ganges-mermaid.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sdm660-xiaomi-lavender.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sdm670-google-sargo.dtb
+diff --git a/arch/arm64/boot/dts/qcom/sdm636-onyx-kontiki2-wireless.dts b/arch/arm64/boot/dts/qcom/sdm636-onyx-kontiki2-wireless.dts
+new file mode 100644
+index 000000000000..abcdef012345
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sdm636-onyx-kontiki2-wireless.dts
+@@ -0,0 +1,242 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// Copyright (c) 2026 KontikiOS contributors
++// Isolated WCN3990 Wi-Fi and Bluetooth bring-up DTS for ONYX BOOX Kon-Tiki 2 (SDM636).
++// Preserves the all-line TLMM gpio-reserved-ranges = <0 114> mask and keeps
++// display (mdss), eMMC/SDIO (sdhc_1, sdhc_2), GPU, Venus, and ADSP disabled.
++/dts-v1/;
++
++#include "sdm636.dtsi"
++#include "pm660.dtsi"
++#include "pm660l.dtsi"
++
++/ {
++	model = "ONYX BOOX Kon-Tiki 2 (wireless bring-up)";
++	compatible = "onyx,kontiki2", "qcom,sdm636";
++	qcom,msm-id = <0x159 0>;
++	qcom,board-id = <8 0>;
++	qcom,pmic-id = <0x1001b 0x101011a 0 0
++			0x1001b 0x201011a 0 0
++			0x1001b 0x102001a 0 0>;
++
++	/delete-node/ memory@80000000;
++	memory {
++		device_type = "memory";
++		/* Stock DT placeholder; ABL supplies the actual RAM banks. */
++		reg = <0 0 0 0>;
++	};
++
++	reserved-memory {
++		/* Match the base name queried by ABL for its optional splash fixup. */
++		splash_region@9d400000 {
++			reg = <0 0x9d400000 0 0x23ff000>;
++			no-map;
++		};
++
++		dfps@9f7ff000 {
++			reg = <0 0x9f7ff000 0 0x1000>;
++			no-map;
++		};
++	};
++
++	vph_pwr: vph-pwr-regulator {
++		compatible = "regulator-fixed";
++		regulator-name = "vph_pwr";
++		regulator-always-on;
++		regulator-boot-on;
++	};
++};
++
++/* Out of Kon-Tiki 2 visible RAM (ends at 0xfe9c0000); GPU stays disabled. */
++/delete-node/ &zap_shader_region;
++
++&rpm_requests {
++	regulators-0 {
++		compatible = "qcom,rpm-pm660l-regulators";
++
++		vdd_s2-supply = <&vph_pwr>;
++		vdd_bob-supply = <&vph_pwr>;
++		vdd_l1_l9_l10-supply = <&vreg_s2b_1p05>;
++		vdd_l3_l5_l7_l8-supply = <&vreg_bob>;
++
++		vreg_s2b_1p05: s2 {
++			regulator-min-microvolt = <1050000>;
++			regulator-max-microvolt = <1050000>;
++			regulator-enable-ramp-delay = <200>;
++		};
++
++		/* Stock pm660l_l1: 0.800-0.925 V -> qusb_phy0 vdd-supply. */
++		vreg_l1b_0p925: l1 {
++			regulator-min-microvolt = <800000>;
++			regulator-max-microvolt = <925000>;
++			regulator-enable-ramp-delay = <250>;
++		};
++
++		/* Stock pm660l_l7: 2.700-3.125 V -> qusb_phy0 vdda33-supply. */
++		vreg_l7b_3p125: l7 {
++			regulator-min-microvolt = <2700000>;
++			regulator-max-microvolt = <3125000>;
++			regulator-enable-ramp-delay = <250>;
++		};
++
++		/* Stock pm660l_bob: 3.300-3.600 V (parent of pm660_l19 and pm660l_l7). */
++		vreg_bob: bob {
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3600000>;
++			regulator-enable-ramp-delay = <500>;
++			regulator-always-on;
++		};
++	};
++
++	regulators-1 {
++		compatible = "qcom,rpm-pm660-regulators";
++
++		vdd_s4-supply = <&vph_pwr>;
++		vdd_s5-supply = <&vph_pwr>;
++		vdd_l1_l6_l7-supply = <&vreg_s5a_1p35>;
++		vdd_l5-supply = <&vreg_s2b_1p05>;
++		vdd_l8_l9_l10_l11_l12_l13_l14-supply = <&vreg_s4a_2p04>;
++		vdd_l15_l16_l17_l18_l19-supply = <&vreg_bob>;
++
++		/* Stock pm660_s4: 1.805-2.040 V. */
++		vreg_s4a_2p04: s4 {
++			regulator-min-microvolt = <1805000>;
++			regulator-max-microvolt = <2040000>;
++			regulator-enable-ramp-delay = <200>;
++			regulator-always-on;
++		};
++
++		/*
++		 * Stock pm660_s5: 1.224-1.350 V (parent of pm660_l6).
++		 * Note for future display integration: stock MDSS DSI0 also uses
++		 * pm660_l6 for vdda-1p2; if display and radios run concurrently,
++		 * raise min-microvolt to 1328000 (as on Note Air) so radio shutdown
++		 * does not sag s5a below DSI PLL requirements.
++		 */
++		vreg_s5a_1p35: s5 {
++			regulator-min-microvolt = <1224000>;
++			regulator-max-microvolt = <1350000>;
++			regulator-enable-ramp-delay = <200>;
++			regulator-allow-set-load;
++		};
++
++		/* Stock pm660_l5: 0.525-0.950 V; icnss requests 0.848 V (0xcf080). */
++		vreg_l5a_0p848: l5 {
++			regulator-min-microvolt = <848000>;
++			regulator-max-microvolt = <848000>;
++			regulator-enable-ramp-delay = <250>;
++		};
++
++		/* Stock pm660_l6: 1.200-1.370 V -> WCN3990 vdd-1.3-rfa / BT vddrf. */
++		vreg_l6a_1p3: l6 {
++			regulator-min-microvolt = <1200000>;
++			regulator-max-microvolt = <1370000>;
++			regulator-enable-ramp-delay = <250>;
++			regulator-allow-set-load;
++		};
++
++		/* Stock pm660_l9: 1.750-1.900 V -> WCN3990 vdd-1.8-xo / BT vddxo. */
++		vreg_l9a_1p8: l9 {
++			regulator-min-microvolt = <1750000>;
++			regulator-max-microvolt = <1900000>;
++			regulator-enable-ramp-delay = <250>;
++			regulator-allow-set-load;
++		};
++
++		/* Stock pm660_l10: 1.780-1.950 V (proxy-consumer) -> qusb_phy0 vdda18. */
++		vreg_l10a_1p8: l10 {
++			regulator-min-microvolt = <1780000>;
++			regulator-max-microvolt = <1950000>;
++			regulator-enable-ramp-delay = <250>;
++			regulator-always-on;
++		};
++
++		/* Stock pm660_l13: 1.780-1.950 V (LPDDR4 + BT vddio rail, never turn off). */
++		vreg_l13a_1p8: l13 {
++			regulator-min-microvolt = <1780000>;
++			regulator-max-microvolt = <1950000>;
++			regulator-enable-ramp-delay = <250>;
++			regulator-boot-on;
++			regulator-always-on;
++			regulator-allow-set-load;
++		};
++
++		/* Stock pm660_l19: 3.200-3.400 V (BT requests 3.312-3.400 V) -> WCN3990 ch0. */
++		vreg_l19a_3p3: l19 {
++			regulator-min-microvolt = <3312000>;
++			regulator-max-microvolt = <3400000>;
++			regulator-enable-ramp-delay = <250>;
++			regulator-allow-set-load;
++		};
++	};
++};
++
++&qusb2phy0 {
++	status = "okay";
++
++	vdd-supply = <&vreg_l1b_0p925>;
++	vdda-pll-supply = <&vreg_l10a_1p8>;
++	vdda-phy-dpdm-supply = <&vreg_l7b_3p125>;
++};
++
++&usb3 {
++	qcom,select-utmi-as-pipe-clk;
++	status = "okay";
++};
++
++&usb3_dwc3 {
++	maximum-speed = "high-speed";
++	phys = <&qusb2phy0>;
++	phy-names = "usb2-phy";
++	dr_mode = "peripheral";
++};
++
++/*
++ * Modem DSP remoteproc (qcom_q6v5_mss): hosts WCN3990 WLAN firmware (wlan_pd).
++ * Firmware files must be extracted from the device's read-only modem partition.
++ */
++&remoteproc_mss {
++	firmware-name = "qcom/sdm636/onyx/kontiki2/mba.mbn",
++			"qcom/sdm636/onyx/kontiki2/modem.mdt";
++	status = "okay";
++};
++
++/* WCN3990 Wi-Fi over SNOC (ath10k_snoc); board-specific BDF under onyx_kontiki2/. */
++&wifi {
++	vdd-0.8-cx-mx-supply = <&vreg_l5a_0p848>;
++	vdd-1.8-xo-supply = <&vreg_l9a_1p8>;
++	vdd-1.3-rfa-supply = <&vreg_l6a_1p3>;
++	vdd-3.3-ch0-supply = <&vreg_l19a_3p3>;
++	firmware-name = "onyx_kontiki2";
++	status = "okay";
++};
++
++/*
++ * WCN3990 Bluetooth HCI over 4-wire BLSP2 UART1 (stock uart@c1af000, GPIO 16-19).
++ * Uses pinctrl pin groups (msm_pinconf_ops), unaffected by gpiolib valid_mask.
++ */
++&blsp2_uart1 {
++	status = "okay";
++
++	bluetooth {
++		compatible = "qcom,wcn3990-bt";
++		vddio-supply = <&vreg_l13a_1p8>;
++		vddxo-supply = <&vreg_l9a_1p8>;
++		vddrf-supply = <&vreg_l6a_1p3>;
++		vddch0-supply = <&vreg_l19a_3p3>;
++		max-speed = <3200000>;
++	};
++};
++
++&tlmm {
++	/* Keep all-line TLMM gpiolib mask intact until failing GPIO is isolated. */
++	gpio-reserved-ranges = <0 114>;
++};
++
++&usb3_qmpphy { status = "disabled"; };
++&usb2 { status = "disabled"; };
++&sdhc_1 { status = "disabled"; };
++&sdhc_2 { status = "disabled"; };
++&mdss { status = "disabled"; };
++&adreno_gpu { status = "disabled"; };
++&venus { status = "disabled"; };
++&adsp_pil { status = "disabled"; };
+-- 
+2.47.0
