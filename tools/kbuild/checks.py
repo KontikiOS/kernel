@@ -179,7 +179,7 @@ def eink_fail_closed(plan, root, doc):
     the fragment must not carry onyx,expected-vcom-dvr (the driver refuses
     HV without it), no E-Ink rail may be always-on/boot-on, the TC358762 /
     MAX17135 addresses and factory GPIOs must match the factory DTB map,
-    and the shared s5 floor must be raised for DSI0 (see POWER_RAILS.md).
+    and the shared s5/l1 PHY floors must be raised for DSI0 (see POWER_RAILS.md).
     """
     errs = []
     panel = dt.find(root, 'panel@0')
@@ -191,7 +191,8 @@ def eink_fail_closed(plan, root, doc):
     if 'qcom,cmd-rgb-swap-grb' in p.parent.props:
         errs.append('mdss_dsi0 must not set qcom,cmd-rgb-swap-grb until wire byte order is verified (low-voltage stage)')
     want_gpio = {'osc-gpios': 55, 'mode0-gpios': 43, 'reset-gpios': 42,
-                 'vddc-gpios': 45, 'pmic-pwrgood-gpios': 52}
+                 'vddc-gpios': 45, 'pmic-pwrgood-gpios': 52,
+                 'pmic-wakeup-gpios': 93, 'pmic-vcom-ctrl-gpios': 106}
     for prop, line in want_gpio.items():
         cells = dt.cells(p.props.get(prop, ''))
         if not cells or cells[0][1] != line:
@@ -221,6 +222,9 @@ def eink_fail_closed(plan, root, doc):
         errs.append('pm660_s5 floor must be 1.328 V with the E-Ink DSI rail group')
     if not any(n.name == 'l6' for n in root.walk()):
         errs.append('pm660_l6 (DSI0 vdda) missing from the E-Ink profile')
+    l1 = [n for n in root.walk() if n.name == 'l1']
+    if len(l1) != 1 or dt.cells(l1[0].props.get('regulator-min-microvolt', ''))[:1] != [[880000]]:
+        errs.append('pm660l_l1 floor must be 0.88 V with the E-Ink DSI PHY rail group')
     return errs
 
 

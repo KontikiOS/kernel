@@ -276,7 +276,14 @@ class TestDtsFragments(unittest.TestCase):
         self.assertNotRegex(body, r'onyx,expected-vcom-dvr\s*=')
         self.assertNotIn('qcom,cmd-rgb-swap-grb;', body)
         self.assertNotIn('regulator-always-on', body)
-        self.assertEqual(body.count('status = "okay";'), 4)
+        self.assertEqual(body.count('status = "okay";'), 5)
+        self.assertIn('pmic-wakeup-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;', body)
+        self.assertIn('pmic-vcom-ctrl-gpios = <&tlmm 106 GPIO_ACTIVE_HIGH>;', body)
+
+    def test_eink_dsi_rail_floors_are_gated(self):
+        txt = (profiles.DTS_DIR / 'kontiki2-regulators.dtsi').read_text()
+        self.assertIn('#ifdef KONTIKI2_RAIL_EINK_DSI', txt)
+        self.assertIn('regulator-min-microvolt = <880000>;', txt)
 
 
 class TestBootImageCheck(unittest.TestCase):

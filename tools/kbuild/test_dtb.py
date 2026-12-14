@@ -122,6 +122,14 @@ class TestProfileDtbs(unittest.TestCase):
             self.assertNotIn('regulator-boot-on', rails[name].props, name)
         s5 = [n for n in root.walk() if n.name == 's5'][0]
         self.assertEqual(s5.props['regulator-min-microvolt'], '<0x144380>')  # 1.328 V
+        l1 = [n for n in root.walk() if n.name == 'l1'][0]
+        self.assertEqual(l1.props['regulator-min-microvolt'], '<0xd6d80>')  # 880 mV PHY floor
+        panel_cells = {k: dt.cells(panel.props[k])[0][1] for k in (
+            'osc-gpios', 'mode0-gpios', 'reset-gpios', 'vddc-gpios',
+            'pmic-pwrgood-gpios', 'pmic-wakeup-gpios', 'pmic-vcom-ctrl-gpios')}
+        self.assertEqual(panel_cells, {'osc-gpios': 55, 'mode0-gpios': 43,
+            'reset-gpios': 42, 'vddc-gpios': 45, 'pmic-pwrgood-gpios': 52,
+            'pmic-wakeup-gpios': 93, 'pmic-vcom-ctrl-gpios': 106})
 
     def test_eink_probe_dtb_is_bus_only(self):
         root = dt.parse(dt.decompile(self.dtc, self.dtbs['eink-probe']))
@@ -340,6 +348,29 @@ class TestNegativeControls(unittest.TestCase):
         vals = dict(vals, CONFIG_MMC_RO_GUARD_LOCKED='n')
         import kconfig
         self.assertTrue(checks.cross_checks(plan, kconfig.render(vals), root))
+
+    def test_eink_expected_vcom_is_rejected(self):
+        self._check('experimental-eink',
+                    lambda t: t + '&eink_link { onyx,expected-vcom-dvr = <0x6c>; };\n',
+                    'expected-vcom-dvr')
+
+    def test_eink_grb_swap_is_rejected(self):
+        self._check('experimental-eink',
+                    lambda t: t + '&mdss_dsi0 { qcom,cmd-rgb-swap-grb; };\n',
+                    'cmd-rgb-swap-grb')
+
+    def test_eink_l1_floor_is_rejected(self):
+        regs = profiles.DTS_DIR / 'kontiki2-regulators.dtsi'
+        orig = regs.read_text()
+        try:
+            mutated = orig.replace(
+                'regulator-min-microvolt = <880000>;',
+                'regulator-min-microvolt = <800000>;')
+            self.assertNotEqual(mutated, orig)
+            regs.write_text(mutated)
+            self._check('experimental-eink', None, 'pm660l_l1 floor')
+        finally:
+            regs.write_text(orig)
 
 
 @testenv.needs_inputs
