@@ -2,7 +2,7 @@
 // Copyright (c) 2026 KontikiOS contributors
 //
 // READ-ONLY SDM636 OSM/CPRh diagnostic node (M5 Stage 2, OFFLINE only).
-// Requires the dvfs-ro kernel patch (0015) and dvfs-ro.config.  The
+// Requires the dvfs-ro kernel patch (0018) and dvfs-ro.config.  The
 // driver maps the regions below but writes nothing and reads hardware
 // only lazily from debugfs; probe refuses to run without
 // qcom,read-only and refuses qcom,active-scaling-experimental.

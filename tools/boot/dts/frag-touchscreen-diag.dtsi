@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (c) 2026 KontikiOS contributors
 //
-// Enables the opt-in FT5436 read-only state diagnostic (patch 0016). The two
+// Enables the opt-in FT5436 read-only state diagnostic (patch 0020). The two
 // extra supplies are consumers used only to read the parent rails' framework
 // state (is_enabled / cached voltage); they never enable or set anything.
 &blsp_i2c4 {

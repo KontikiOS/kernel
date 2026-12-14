@@ -14,7 +14,7 @@
    "CONFIG_PINCTRL_MSM_TLMM_DIAG": "TLMM MMIO diagnostic is opt-in per diagnostic build, never in a profile",
    "CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL": "active SDM636 DVFS control is BLOCKED in every profile (M5 Stage 2); the read-only diagnostic is the only DVFS code allowed, and only in dvfs-ro"
   },
-  "forbid_cmdline": ["mmc_core.ro_guard", "systemd.restore_state=1"],
+  "forbid_cmdline": ["mmc_core.ro_guard", "systemd.restore_state=1", "panel_onyx_k2_link.hv", "panel-onyx-k2-link.hv"],
   "storage_requires_config": ["CONFIG_MMC_RO_GUARD=y", "CONFIG_MMC_RO_GUARD_DEFAULT=y", "CONFIG_MMC_RO_GUARD_LOCKED=y"],
   "no_storage_forbids_config": ["CONFIG_BLOCK", "CONFIG_MMC"],
   "debian_required_config": [
@@ -92,7 +92,7 @@
    "symbols": ["edt_ft5x06_ts_driver"]
   },
   "touchscreen-diag": {
-   "summary": "FT5436 diagnostic: on identify failure log rail/reset state and retry 0xA3 with alternative reset timings (reset GPIO only, no bus writes).",
+   "summary": "FT5436 read-only diagnostic (patch 0020): timestamped raw TLMM 61/62/66/67, child and parent rail framework state and QUP I2C status around the unchanged probe sequence; adds no writes, no new GPIO/regulator actions.",
    "requires": ["touchscreen"],
    "dt": ["frag-touchscreen-diag"],
    "patch_groups": ["touchscreen-diag"],
