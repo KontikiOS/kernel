@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// Isolated read-only eMMC bring-up DTS for ONYX BOOX Kon-Tiki 2 (SDM636).
+// Preserves the all-line TLMM gpio-reserved-ranges = <0 114> mask and keeps
+// display (mdss), SDIO/microSD (sdhc_2), GPU, and remoteprocs disabled.
+/dts-v1/;
+
+#include "sdm636.dtsi"
+#include "pm660.dtsi"
+#include "pm660l.dtsi"
+
+/ {
+	model = "ONYX BOOX Kon-Tiki 2 (eMMC read-only bring-up)";
+	compatible = "onyx,kontiki2", "qcom,sdm636";
+	qcom,msm-id = <0x159 0>;
+	qcom,board-id = <8 0>;
+	qcom,pmic-id = <0x1001b 0x101011a 0 0
+			0x1001b 0x201011a 0 0
+			0x1001b 0x102001a 0 0>;
+
+	/delete-node/ memory@80000000;
+	memory {
+		device_type = "memory";
+		/* Stock DT placeholder; ABL supplies the actual RAM banks. */
+		reg = <0 0 0 0>;
+	};
+
+	reserved-memory {
+		/* Match the base name queried by ABL for its optional splash fixup. */
+		splash_region@9d400000 {
+			reg = <0 0x9d400000 0 0x23ff000>;
+			no-map;
+		};
+
+		dfps@9f7ff000 {
+			reg = <0 0x9f7ff000 0 0x1000>;
+			no-map;
+		};
+	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+/* Out of Kon-Tiki 2 visible RAM (ends at 0xfe9c0000); GPU stays disabled. */
+/delete-node/ &zap_shader_region;
+
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm660l-regulators";
+
+		vdd_s2-supply = <&vph_pwr>;
+		vdd_bob-supply = <&vph_pwr>;
+		vdd_l1_l9_l10-supply = <&vreg_s2b_1p05>;
+		vdd_l3_l5_l7_l8-supply = <&vreg_bob>;
+		vdd_l4_l6-supply = <&vreg_bob>;
+
+		vreg_s2b_1p05: s2 {
+			regulator-min-microvolt = <1050000>;
+			regulator-max-microvolt = <1050000>;
+			regulator-enable-ramp-delay = <200>;
+		};
+
+		/* Stock pm660l_l1: 0.800-0.925 V -> qusb_phy0 vdd-supply. */
+		vreg_l1b_0p925: l1 {
+			regulator-min-microvolt = <800000>;
+			regulator-max-microvolt = <925000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+
+		/*
+		 * Stock pm660l_l4: 2.950-3.300 V (sdhci@c0c4000 requests 2.950 V,
+		 * 200-570000 uA). Constrained to 2.944-2.952 V (exact 8 mV step
+		 * granularity of pm660_pldo660) for eMMC VCC (vmmc-supply).
+		 */
+		vreg_l4b_2p95: l4 {
+			regulator-min-microvolt = <2944000>;
+			regulator-max-microvolt = <2952000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-min-microamp = <200>;
+			regulator-max-microamp = <570000>;
+			regulator-system-load = <570000>;
+			regulator-allow-set-load;
+		};
+
+		/* Stock pm660l_l7: 2.700-3.125 V -> qusb_phy0 vdda33-supply. */
+		vreg_l7b_3p125: l7 {
+			regulator-min-microvolt = <2700000>;
+			regulator-max-microvolt = <3125000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+
+		/* Stock pm660l_bob: 3.300-3.600 V (parent of pm660l l4/l7 in RPM). */
+		vreg_bob: bob {
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3600000>;
+			regulator-enable-ramp-delay = <500>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,rpm-pm660-regulators";
+
+		vdd_s4-supply = <&vph_pwr>;
+		vdd_l8_l9_l10_l11_l12_l13_l14-supply = <&vreg_s4a_2p04>;
+
+		/* Stock pm660_s4: 1.805-2.040 V. */
+		vreg_s4a_2p04: s4 {
+			regulator-min-microvolt = <1805000>;
+			regulator-max-microvolt = <2040000>;
+			regulator-enable-ramp-delay = <200>;
+			regulator-always-on;
+		};
+
+		/*
+		 * Stock pm660_l8: 1.750-1.900 V (sdhci@c0c4000 requests 1.800 V,
+		 * 200-325000 uA, always-on / LPM-supported) -> eMMC VCCQ (vqmmc-supply).
+		 */
+		vreg_l8a_1p8: l8 {
+			regulator-min-microvolt = <1750000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-system-load = <325000>;
+			regulator-allow-set-load;
+		};
+
+		/* Stock pm660_l10: 1.780-1.950 V (proxy-consumer) -> qusb_phy0 vdda18. */
+		vreg_l10a_1p8: l10 {
+			regulator-min-microvolt = <1780000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-always-on;
+		};
+
+		/* Stock pm660_l13: 1.780-1.950 V (LPDDR4 rail, never turn off). */
+		vreg_l13a_1p8: l13 {
+			regulator-min-microvolt = <1780000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-enable-ramp-delay = <250>;
+			regulator-boot-on;
+			regulator-always-on;
+		};
+	};
+};
+
+&qusb2phy0 {
+	status = "okay";
+
+	vdd-supply = <&vreg_l1b_0p925>;
+	vdda-pll-supply = <&vreg_l10a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l7b_3p125>;
+};
+
+&usb3 {
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&usb3_dwc3 {
+	maximum-speed = "high-speed";
+	phys = <&qusb2phy0>;
+	phy-names = "usb2-phy";
+	dr_mode = "peripheral";
+};
+
+/*
+ * Stock sdhci@c0c4000 (Samsung DX68MB eMMC, 8-bit, non-removable).
+ * Uses dedicated SDC1 pin groups (pins 114-116, 120) configured via pinconf
+ * independently of the TLMM gpio-reserved-ranges = <0 114> mask.
+ * Start without supports-cqe during initial read-only verification;
+ * HS200/HS400 modes match stock DT (HS400_1p8v, HS200_1p8v, DDR_1p8v).
+ */
+&sdhc_1 {
+	status = "okay";
+
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+
+	vmmc-supply = <&vreg_l4b_2p95>;
+	vqmmc-supply = <&vreg_l8a_1p8>;
+};
+
+&tlmm {
+	/* Preserve M2 all-line GPIO direction-read mask; SDC1 pins are >= 114. */
+	gpio-reserved-ranges = <0 114>;
+};
+
+&usb3_qmpphy { status = "disabled"; };
+&usb2 { status = "disabled"; };
+&sdhc_2 { status = "disabled"; };
+&mdss { status = "disabled"; };
+&adreno_gpu { status = "disabled"; };
+&venus { status = "disabled"; };
+&remoteproc_mss { status = "disabled"; };
+&adsp_pil { status = "disabled"; };

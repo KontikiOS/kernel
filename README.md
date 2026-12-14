@@ -86,6 +86,11 @@ python3 -m unittest discover -s tools/boot -v
   - `patches/0001-pinctrl-msm-tlmm-diag.patch` — opt-in single-pin TLMM MMIO read diagnostic (`CONFIG_PINCTRL_MSM_TLMM_DIAG`)
   - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers
   - `ram-init.sh`, `syscall_smoke.c`, `lid_probe.c`, `tlmm-diag.sh`, `lid-diag.sh`, `opp-thermal-diag.sh`, `watch_ncm_ssh.sh`, `ssh_reboot_android.sh`, `sctlr-roundtrip.S` — init/diagnostics, NCM watcher/reboot, and QEMU/host helpers
+  - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — minimal RAM-only DTS (`qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
+  - `sdm636-onyx-kontiki2-emmc-ro.dts`, `emmc-ro.config`, `patches/0001-mmc-add-fail-closed-read-only-guard.patch` / `patches/0002-kontiki2-emmc-ro-dts.patch`, `emmc-qemu-virt.config`, `emmc_ro_adversary.c`, and `test_emmc_ro_qemu.sh` — isolated read-only eMMC bring-up DTS, config fragment, Linux 6.12 `CONFIG_MMC_RO_GUARD` patch, and QEMU virtual eMMC adversarial test harness (QEMU-verified only; unverified on physical hardware)
+  - `mainline-probe.config` — minimal `allnoconfig` fragment (`69` options, block/MMC/DRM/MSM serial disabled, `PANIC_TIMEOUT=10`)
+  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`4` unit tests)
+  - `ram-init.sh`, `syscall_smoke.c`, `sctlr-roundtrip.S` — minimal PID 1 USB NCM/HTTP watchdog init (`100 s`), `getrandom`/`futex` check, and idmap MMU roundtrip probe
 
 ## Licensing & Attribution
 
