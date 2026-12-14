@@ -101,12 +101,32 @@ class TestTouchscreenArtifacts(unittest.TestCase):
 
     def test_patches_content_and_safety(self):
         patch = (BOOT_DIR / "patches" / PATCHES[0]).read_text()
-        self.assertIn('{ .name = "ft5436", .driver_data = (long)&edt_ft5506_data }', patch)
-        self.assertIn('{ .compatible = "focaltech,ft5436", .data = &edt_ft5506_data }', patch)
+        # FT5436 gets its own chip data (stock probe), not the ft5426 alias.
+        self.assertIn('{ .name = "ft5436", .driver_data = (long)&edt_ft5436_data }', patch)
+        self.assertIn('{ .compatible = "focaltech,ft5436", .data = &edt_ft5436_data }', patch)
         self.assertIn("+      - focaltech,ft5436", patch)
-        # The patch must never turn FT5436 into an ft5426 alias.
         self.assertNotIn('+"focaltech,ft5426"', patch)
         self.assertIn("GENERIC_FT", patch)
+        # Stock fts_ts probe sequence, FT5436-only.
+        for req in (
+            "FT5436_REG_CHIP_ID_LO",
+            "FT5436_REG_CHIP_ID_HI",
+            "edt_ft5436_identify",
+            "edt_ft5436_hid2std",
+            "edt_ft5436_reset",
+            "0xEB",
+            "0xA5, 0x09",
+            "0x55, 0xAA",
+            "FT5436_PROBE_TRIES",
+            "touchscreen probe failed at identify",
+        ):
+            self.assertIn(req, patch, f"patch missing {req}")
+        # No firmware-flash path in the added code (header mentions are ok).
+        added = "\n".join(l for l in patch.splitlines() if l.startswith("+"))
+        for banned in ("fts_fwupg", "upgrade_bin", "0xA0", "0xC0"):
+            self.assertNotIn(banned, added)
+        # The FT5436 path must not touch the shared upstream identify.
+        self.assertNotIn("-error = regmap_bulk_read(tsdata->regmap, 0xBB", patch)
 
     def test_compile_dtb_and_dry_run_patches_if_present(self):
         clang = LLVM_BIN / "clang"
