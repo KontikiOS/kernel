@@ -10,7 +10,7 @@ import dtinspect as dt
 import kconfig
 
 # Rails that must never be always-on / boot-on in any DTB (consumer-switched or unverified).
-NEVER_ALWAYS_ON = ('onyx-vsys', 'ts_vcc', 'ts_vdd')
+NEVER_ALWAYS_ON = ('onyx-vsys', 'ts_vcc', 'ts_vdd', 'epd_vddio')
 
 
 def _regs(root):
@@ -172,10 +172,94 @@ def idle_retention_only(plan, root, doc):
     return errs
 
 
+def eink_fail_closed(plan, root, doc):
+    """The shipped E-Ink profile must be incapable of raising panel HV.
+
+    MAX17135 VCOM is factory-calibrated in the PMIC and unknown offline, so
+    the fragment must not carry onyx,expected-vcom-dvr (the driver refuses
+    HV without it), no E-Ink rail may be always-on/boot-on, the TC358762 /
+    MAX17135 addresses and factory GPIOs must match the factory DTB map,
+    and the shared s5 floor must be raised for DSI0 (see POWER_RAILS.md).
+    """
+    errs = []
+    panel = dt.find(root, 'panel@0')
+    if len(panel) != 1 or dt.status(panel[0]) != 'okay':
+        return ['eink panel@0 must exist and be okay in an eink profile']
+    p = panel[0]
+    if 'onyx,expected-vcom-dvr' in p.props:
+        errs.append('panel must not carry onyx,expected-vcom-dvr: HV would be armable with an unconfirmed VCOM')
+    if 'qcom,cmd-rgb-swap-grb' in p.parent.props:
+        errs.append('mdss_dsi0 must not set qcom,cmd-rgb-swap-grb until wire byte order is verified (low-voltage stage)')
+    want_gpio = {'osc-gpios': 55, 'mode0-gpios': 43, 'reset-gpios': 42,
+                 'vddc-gpios': 45, 'pmic-pwrgood-gpios': 52}
+    for prop, line in want_gpio.items():
+        cells = dt.cells(p.props.get(prop, ''))
+        if not cells or cells[0][1] != line:
+            errs.append(f'{prop} must be TLMM {line} (factory DTB), got {p.props.get(prop)}')
+    for name, addr in (('bridge@b', 0x0b), ('pmic@48', 0x48)):
+        n = dt.find(root, name)
+        if len(n) != 1 or dt.cells(n[0].props.get('reg', ''))[:1] != [[addr]]:
+            errs.append(f'{name} must exist at reg <0x{addr:x}>')
+    bus = [n for n in root.walk() if n.name == 'i2c@c1b8000']
+    if not bus or dt.cells(bus[0].props.get('clock-frequency', ''))[:1] != [[100000]]:
+        errs.append('BLSP I2C8 (TC358762/MAX17135) must run at the stock 100 kHz')
+    pm = dt.phandle_map(root)
+    sup = dt.cells(p.props.get('v3p3-supply', ''))
+    v3p3 = pm.get(sup[0][0]) if sup else None
+    if v3p3 is None or dt.cells(v3p3.props.get('regulator-min-microvolt', ''))[:1] != [[3000000]] \
+            or dt.cells(v3p3.props.get('regulator-max-microvolt', ''))[:1] != [[3000000]]:
+        errs.append('MAX17135 v3p3 must be the fixed 3.0 V pm660l_l8 rail')
+    vddio = [n for n in root.walk() if n.prop('regulator-name', '').strip('"') == 'epd_vddio']
+    if len(vddio) != 1 or dt.cells(vddio[0].props.get('regulator-min-microvolt', ''))[:1] != [[3300000]]:
+        errs.append('epd_vddio must be the fixed 3.3 V TLMM35 switch')
+    for n in root.walk():
+        if n.prop('regulator-name', '').strip('"') in ('epd_vddio', 'onyx-vsys') \
+                and any(k in n.props for k in ('regulator-always-on', 'regulator-boot-on')):
+            errs.append(f'{n.path}: E-Ink rails must not be always-on/boot-on')
+    s5 = [n for n in root.walk() if n.name == 's5']
+    if len(s5) != 1 or dt.cells(s5[0].props.get('regulator-min-microvolt', ''))[:1] != [[1328000]]:
+        errs.append('pm660_s5 floor must be 1.328 V with the E-Ink DSI rail group')
+    if not any(n.name == 'l6' for n in root.walk()):
+        errs.append('pm660_l6 (DSI0 vdda) missing from the E-Ink profile')
+    return errs
+
+
+def eink_probe_bus_only(plan, root, doc):
+    """Stage-0 diagnostic: I2C8 bus + bridge/PMIC nodes, nothing powered.
+
+    The panel driver must not be able to probe here: no panel node, MDSS
+    stays disabled, and no E-Ink rail (epd_vddio / pm660l_l8 / pm660_l11 /
+    pm660_s5-l6 group) may be emitted. Only the bus clock and the two
+    child addresses are asserted against the factory DTB map.
+    """
+    errs = []
+    for name, addr in (('bridge@b', 0x0b), ('pmic@48', 0x48)):
+        n = dt.find(root, name)
+        if len(n) != 1 or dt.cells(n[0].props.get('reg', ''))[:1] != [[addr]]:
+            errs.append(f'{name} must exist at reg <0x{addr:x}>')
+    bus = [n for n in root.walk() if n.name == 'i2c@c1b8000']
+    if not bus or dt.status(bus[0]) != 'okay' \
+            or dt.cells(bus[0].props.get('clock-frequency', ''))[:1] != [[100000]]:
+        errs.append('BLSP I2C8 must be enabled at the stock 100 kHz in eink-probe')
+    for name in ('panel@0', 'display-subsystem@c900000', 'mdss_dsi0'):
+        for n in dt.find(root, name):
+            if dt.status(n) == 'okay':
+                errs.append(f'{n.path}: {name} must stay disabled/absent in eink-probe (no panel probe)')
+    names = {n.name for n in root.walk()}
+    for name in ('regulator-epd-vddio', 'l8', 'l11', 's5', 'l6'):
+        if name in names:
+            errs.append(f'{name} must not be emitted in eink-probe (no E-Ink rails at stage 0)')
+    if any(n.prop('regulator-name', '').strip('"') == 'epd_vddio' for n in root.walk()):
+        errs.append('epd_vddio must not exist in eink-probe')
+    return errs
+
+
 NAMED = {'frontlight_safety': frontlight_safety, 'emmc_fail_closed': emmc_fail_closed,
          'battery_monitor_only': battery_monitor_only,
          'charging_monitor_only': charging_monitor_only,
-         'idle_retention_only': idle_retention_only}
+         'idle_retention_only': idle_retention_only,
+         'eink_fail_closed': eink_fail_closed,
+         'eink_probe_bus_only': eink_probe_bus_only}
 
 
 def dtb_checks(plan, dtc, dtb, doc):
@@ -190,7 +274,10 @@ def config_checks(plan, dotconfig_text, doc, resolved):
     errs = kconfig.verify_final(dotconfig_text, resolved)
     pol = doc['policy']
     have = kconfig.parse_text(dotconfig_text, '.config')
+    allowed = set(getattr(plan, 'allow_forbid_config', []))
     for sym, why in pol['forbid_config'].items():
+        if sym in allowed:
+            continue
         if have.get(sym, 'n') in ('y', 'm'):
             errs.append(f'{sym} is enabled in the final .config but forbidden ({why})')
     # SMB2 driver: built only for charging-monitor, and there only

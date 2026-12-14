@@ -139,6 +139,24 @@
    ],
    "source": "charger-bringup@691d48a (on battery-bringup@60b1fce review fixes)",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0015-drm-panel-onyx-k2-eink-link.patch",
+   "sha256": "61192581398b3c196f538052acda9e708899c73be6175c845a3d36d99fce375d",
+   "groups": [
+    "eink"
+   ],
+   "source": "eink-bringup@20f2041 (adapted from GlassineOS panel-onyx-na1-link.c; K2 table/GPIOs from hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md; renumbered from 0014 to follow charger 0014)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0016-drm-msm-dsi-cmd-rgb-swap-grb.patch",
+   "sha256": "bb8dcf609ffe03c09c2e865a0ca6089dc3ef7984acc9d3f03fcbcd65486db7ff",
+   "groups": [
+    "eink"
+   ],
+   "source": "eink-bringup@20f2041 (adapted from GlassineOS linux dsi_host.c GRB-swap hunk; renumbered from 0015)",
+   "evidence": "OFFLINE"
   }
  ]
 }

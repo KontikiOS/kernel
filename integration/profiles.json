@@ -4,8 +4,8 @@
  "policy": {
   "forbid_config": {
    "CONFIG_MODULES": "RAM-only images are monolithic",
-   "CONFIG_DRM": "no display driver is verified (E-Ink blocked)",
-   "CONFIG_FB": "no display driver is verified (E-Ink blocked)",
+   "CONFIG_DRM": "no display driver is verified (experimental eink feature excepted via allow_forbid_config)",
+   "CONFIG_FB": "no display driver is verified",
    "CONFIG_PM_AUTOSLEEP": "SW_LID must never trigger automatic suspend",
    "CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL": "active charging control is out of scope in every profile; SMB2 itself is allowed only in charging-monitor (monitor-only, see profiles.py/checks.py)",
    "CONFIG_MMC_TEST": "raw MMC write test harness",
@@ -24,7 +24,7 @@
    "CONFIG_USB_CONFIGFS_NCM=y", "CONFIG_RD_XZ=y", "CONFIG_XZ_DEC_ARM64=y"
   ],
   "tlmm_reserved": "<0x08 0x04>",
-  "always_disabled_nodes": ["display-subsystem@c900000", "mmc@c084000", "gpu@5000000", "video-codec@cc00000", "phy@c010000", "usb@c2f8800"]
+  "always_disabled_nodes": ["mmc@c084000", "gpu@5000000", "video-codec@cc00000", "phy@c010000", "usb@c2f8800"]
  },
  "features": {
   "debian-ram": {
@@ -148,11 +148,27 @@
    "status": "OFFLINE",
    "symbols": ["adsp_driver", "aw88194_i2c_driver"]
   },
-  "eink": {
-   "summary": "ED078KH4 E-Ink stack (TC358762 bridge, MAX17135 PMIC). BLOCKED: no K2-specific driver or timing exists.",
+  "eink-probe": {
+   "summary": "Stage-0 E-Ink diagnostic: BLSP I2C8 bus + TC358762/MAX17135 nodes only (frag-eink-probe). MDSS/DSI/panel absent, no E-Ink rails, no pinctrl state, no GPIO driven, no DRM. Boots like peripherals; isolates the bus/DT half before the panel driver ever probes. See docs/research/eink-bringup-runbook.md stage H0e.",
    "requires": ["peripherals"],
-   "blocked": "No Kon-Tiki 2 panel/bridge driver, DSI mode, GPIO map or PMIC pre-flight policy is available; see docs/research/eink-driver-readiness.md",
-   "status": "BLOCKED"
+   "dt": ["frag-eink-probe"],
+   "status": "OFFLINE",
+   "checks": ["eink_probe_bus_only"]
+  },
+  "eink": {
+   "owns_nodes": ["display-subsystem@c900000", "panel@0"],
+   "summary": "ED078KH4 E-Ink link: MSM DSI command mode + TC358762 (factory timing_index=3 table) + fail-closed MAX17135 sequencing. HV cannot arm: the fragment sets no onyx,expected-vcom-dvr. Offline/compile-only until the supervised low-voltage link stage.",
+   "requires": ["peripherals"],
+   "config": ["eink.config"],
+   "config_overrides": {
+    "CONFIG_DRM": {"value": "y", "reason": "the E-Ink link is a DRM panel; allowed for this feature only via allow_forbid_config, every other profile still forbids CONFIG_DRM"}
+   },
+   "allow_forbid_config": ["CONFIG_DRM"],
+   "dt": ["frag-eink"],
+   "patch_groups": ["eink"],
+   "status": "OFFLINE",
+   "symbols": ["k2_link_driver"],
+   "checks": ["eink_fail_closed"]
   }
  },
  "profiles": {
@@ -213,9 +229,14 @@
    "status": "EXPERIMENTAL",
    "features": ["idle-safe"]
   },
+  "eink-probe": {
+   "summary": "peripherals + stage-0 E-Ink bus diagnostic (I2C8 + bridge/PMIC nodes, nothing powered). No storage, no DRM. Run only as runbook stage H0e before experimental-eink.",
+   "status": "EXPERIMENTAL",
+   "features": ["eink-probe"]
+  },
   "experimental-eink": {
-   "summary": "Placeholder: E-Ink is blocked until K2-specific evidence exists.",
-   "status": "BLOCKED",
+   "summary": "peripherals + E-Ink link (MDSS/DSI + TC358762 + MAX17135 read-only pre-flight). HV disarmed by construction; no storage. Boot-only is stage H1 and one hv=0 modeset is stage H3 in docs/research/eink-bringup-runbook.md; HV (H5) is deliberately not a profile.",
+   "status": "EXPERIMENTAL",
    "features": ["eink"]
   }
  }

@@ -18,7 +18,8 @@ without the Debian prerequisites impossible.
 | `experimental-battery` | peripherals + monitor-only fuel gauge + RRADC | `EXPERIMENTAL` | no charger driver |
 | `experimental-wireless` | peripherals + WCN3990 Wi-Fi/BT | `EXPERIMENTAL` | needs modem firmware |
 | `experimental-audio` | peripherals + ADSP + AW88194 | `EXPERIMENTAL` | needs ADSP firmware |
-| `experimental-eink` | - | `BLOCKED` | refuses to build: no K2 panel/bridge driver or timing exists |
+| `experimental-eink` | peripherals + E-Ink link (MSM DSI cmd mode, TC358762, MAX17135 pre-flight) | `EXPERIMENTAL` | HV disarmed by construction (no `onyx,expected-vcom-dvr` in DT); staged runbook in `docs/research/eink-bringup-runbook.md` |
+| `eink-probe` | peripherals + stage-0 E-Ink bus diagnostic (I2C8 + bridge/PMIC nodes only) | `EXPERIMENTAL` | no panel, no rails, no GPIO driven; runbook stage H0e before `experimental-eink` |
 | `charging-monitor` | peripherals + battery + monitor-only SMB2 | `EXPERIMENTAL` | the only profile that may build `CHARGER_QCOM_SMB2`; active control compiled out everywhere |
 | `idle-safe` | peripherals + battery + retention-only cpuidle + RTC | `EXPERIMENTAL` | no suspend, no deep idle states, no wakeup-source |
 
@@ -39,3 +40,19 @@ the DT node with the config (`cross_checks`). The DT carries
 similarly encodes its invariant in the compiled DTB: exactly one
 retention idle state (PSCI `0x40000002`) per CPU
 (`checks.idle_retention_only`).
+
+## E-Ink diagnostic profiles
+
+E-Ink bring-up is staged by profile as far as the single panel driver
+allows (no driver change was made for staging):
+
+| Stage | Profile | What runs | Power state |
+|---|---|---|---|
+| H0e | `eink-probe` | bus/DT only: I2C8 + bridge/PMIC nodes, MDSS off, no `CONFIG_DRM` | nothing powered, no GPIO driven |
+| H1/H3 | `experimental-eink` | panel probes (GPIOs to safe states, DSI attach); boot-only = H1, one `hv=0` modeset = H3 bridge programming + read-only PMIC pre-flight | bridge rails only during prepare/modeset; HV rails never |
+| H5 | — (deliberately not a profile) | first HV frame needs a reviewed DT change adding `onyx,expected-vcom-dvr` (from the H2 hardware read) plus explicit `hv=1` for one supervised boot | MAX17135 HV under `hv_max_ms` backstop |
+
+`CONFIG_DRM` is policy-forbidden in every profile except through the
+`eink` feature's `allow_forbid_config` (`profiles.py` +
+`checks.config_checks`); `CONFIG_FB` stays forbidden even there.
+Neither E-Ink profile is in `integrated` or carries storage.

@@ -89,3 +89,9 @@ Each `experimental-*` profile is run the same way on its own, **without eMMC**, 
 * `experimental-wireless`: needs modem firmware in the rootfs; watch `pm660_l6`/`s5` in `regulator_summary`.
 * `experimental-audio`: needs ADSP/AW88194 firmware; keep volume at zero for the first playback and
   start from the validation plan in `docs/audio/AUDIO_VALIDATION_PLAN.md`.
+* `eink-probe`: stage-0 E-Ink bus diagnostic only (I2C8 + bridge/PMIC nodes, nothing powered,
+  no DRM). Run before `experimental-eink` as stage H0e of
+  `docs/research/eink-bringup-runbook.md`.
+* `experimental-eink`: **not** a boot-and-check profile. Follow the staged runbook in
+  `docs/research/eink-bringup-runbook.md` (H0e, H1, H3, then gated H5); HV stays disarmed
+  until the reviewed H5 DT change. Never add it to `integrated`.

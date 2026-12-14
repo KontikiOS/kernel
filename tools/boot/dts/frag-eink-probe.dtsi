@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// Stage-0 E-Ink diagnostic (EXPERIMENTAL, OFFLINE: never run on hardware
+// outside the staged runbook). BLSP I2C8 bus plus the TC358762/MAX17135
+// child nodes only (bus-blsp-i2c8.dtsi, defined once): MDSS/DSI and the
+// panel are absent, no E-Ink rail group is emitted, no pinctrl state is
+// applied and no GPIO is driven. Booting this profile proves the bus/DT
+// half in isolation, before the panel driver ever probes (runbook stage
+// H0e in docs/research/eink-bringup-runbook.md).
+#include "bus-blsp-i2c8.dtsi"

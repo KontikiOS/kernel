@@ -80,7 +80,9 @@ class Plan:
         frags = [(n, kconfig.parse_file(BOOT / n)) for n in self.config_names]
         values, conflicts = kconfig.resolve(frags, self.overrides)
         pol = self.doc['policy']
-        bad = kconfig.forbidden_set(values, pol['forbid_config'])
+        allowed = set(self.feat('allow_forbid_config'))
+        bad = kconfig.forbidden_set(values, {k: v for k, v in pol['forbid_config'].items()
+                                             if k not in allowed})
         if bad:
             raise ProfileError(f'{self.name}: forbidden by policy: ' + ', '.join(f'{s} ({w})' for s, w in bad))
         # SMB2 is feature-scoped, not globally banned: building the
@@ -167,6 +169,12 @@ class Plan:
             probe.unlink()
 
     # -- checks -----------------------------------------------------------
+    @property
+    def allow_forbid_config(self):
+        # Policy-forbidden symbols this profile's features explicitly allow
+        # (e.g. CONFIG_DRM for eink only). Empty for every other feature.
+        return self.feat('allow_forbid_config')
+
     @property
     def symbols(self):
         return self.feat('symbols')

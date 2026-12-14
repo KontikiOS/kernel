@@ -47,6 +47,8 @@ class TestKconfig(unittest.TestCase):
         self.assertEqual(got['experimental-wireless'], {'CONFIG_SERIAL_MSM'})
         self.assertEqual(got['charging-monitor'], {'CONFIG_CHARGER_QCOM_SMB2'})
         self.assertEqual(got['idle-safe'], set())
+        self.assertEqual(got['experimental-eink'], {'CONFIG_DRM'})
+        self.assertEqual(got['eink-probe'], set())
         self.assertEqual(got['base'], set())
 
 
@@ -126,11 +128,25 @@ class TestProfiles(unittest.TestCase):
         with self.assertRaises((profiles.ProfileError, kconfig.ConfigError)):
             profiles.Plan('base', bad['profiles']['base'], bad).resolve_config()
 
-    def test_e_ink_is_blocked_not_buildable(self):
-        self.assertTrue(PLANS['experimental-eink'].blocked)
+    def test_e_ink_is_experimental_not_blocked(self):
+        self.assertFalse(PLANS['experimental-eink'].blocked)
+        self.assertEqual(DOC['features']['eink']['status'], 'OFFLINE')
         import build
-        with self.assertRaises(profiles.Blocked):
-            build.lint(PLANS['experimental-eink'], DOC)
+        build.lint(PLANS['experimental-eink'], DOC)  # must not raise
+        build.lint(PLANS['eink-probe'], DOC)  # stage-0 diagnostic must not raise
+
+    def test_drm_exception_is_eink_only(self):
+        # CONFIG_DRM is allowed only via the eink feature; sneaking DRM into
+        # any other feature (or FB into eink) must fail profile resolution.
+        bad = json.loads(json.dumps(DOC))
+        bad['features']['lid']['config'] = ['lid.config', 'eink.config']
+        with self.assertRaises((profiles.ProfileError, kconfig.ConfigError)):
+            profiles.Plan('base', bad['profiles']['base'], bad).resolve_config()
+        # ...and the exception covers CONFIG_DRM only, never CONFIG_FB.
+        vals, _ = PLANS['experimental-eink'].resolve_config()
+        vals = dict(vals, CONFIG_FB='y', CONFIG_RD_XZ='y', CONFIG_XZ_DEC_ARM64='y')
+        errs = checks.config_checks(PLANS['experimental-eink'], kconfig.render(vals), DOC, vals)
+        self.assertTrue(any('CONFIG_FB' in e for e in errs), errs)
 
     def test_all_other_profiles_lint_clean(self):
         import build
@@ -139,9 +155,8 @@ class TestProfiles(unittest.TestCase):
                 build.lint(p, DOC)
 
     def test_status_labels_are_honest(self):
-        for f in ('touchscreen', 'battery', 'wireless', 'audio', 'charger-monitor', 'idle-safe'):
+        for f in ('touchscreen', 'battery', 'wireless', 'audio', 'charger-monitor', 'idle-safe', 'eink', 'eink-probe'):
             self.assertEqual(DOC['features'][f]['status'], 'OFFLINE')
-        self.assertEqual(DOC['features']['eink']['status'], 'BLOCKED')
 
 
 class TestPatchSeries(unittest.TestCase):
@@ -161,7 +176,7 @@ class TestPatchSeries(unittest.TestCase):
         files = {p['file'] for p in patchset.select(PLANS['integrated'].patch_groups)}
         self.assertEqual(len(files), 5)
         for f in files:
-            self.assertNotRegex(f, 'touchscreen|power-supply|pd-mapper|wcn3990|gcc-sdm660|ASoC|adsp')
+            self.assertNotRegex(f, 'touchscreen|power-supply|pd-mapper|wcn3990|gcc-sdm660|ASoC|adsp|k2-eink|rgb-swap')
 
     def test_mmc_guard_patch_keeps_its_fail_closed_primitives(self):
         txt = (patchset.PATCH_DIR / '0004-mmc-add-fail-closed-read-only-guard.patch').read_text()
@@ -240,11 +255,28 @@ class TestDtsFragments(unittest.TestCase):
 
     def test_regulator_rails_are_gated_by_feature_macros(self):
         txt = (profiles.DTS_DIR / 'kontiki2-regulators.dtsi').read_text()
-        for macro in ('KONTIKI2_RAIL_EMMC', 'KONTIKI2_RAIL_TOUCH', 'KONTIKI2_RAIL_WIRELESS', 'KONTIKI2_RAIL_EINK_DSI'):
+        for macro in ('KONTIKI2_RAIL_EMMC', 'KONTIKI2_RAIL_TOUCH', 'KONTIKI2_RAIL_WIRELESS',
+                      'KONTIKI2_RAIL_EINK', 'KONTIKI2_RAIL_EINK_DSI'):
             self.assertIn(macro, txt)
         for frag, macro in (('frag-emmc', 'KONTIKI2_RAIL_EMMC'), ('frag-touchscreen', 'KONTIKI2_RAIL_TOUCH'),
-                            ('frag-wireless', 'KONTIKI2_RAIL_WIRELESS')):
+                            ('frag-wireless', 'KONTIKI2_RAIL_WIRELESS'), ('frag-eink', 'KONTIKI2_RAIL_EINK'),
+                            ('frag-eink', 'KONTIKI2_RAIL_EINK_DSI')):
             self.assertIn(f'#define {macro}', (profiles.DTS_DIR / f'{frag}.dtsi').read_text())
+        # the stage-0 probe fragment must emit no E-Ink rail group at all
+        probe = (profiles.DTS_DIR / 'frag-eink-probe.dtsi').read_text()
+        self.assertNotIn('#define KONTIKI2_RAIL_EINK', probe)
+
+    def test_eink_fragment_cannot_arm_high_voltage(self):
+        # The shipped fragment must not confirm any VCOM expectation and
+        # must not opt into the unverified GRB wire byte order. The I2C8
+        # enable lives in bus-blsp-i2c8.dtsi (shared with the stage-0
+        # probe fragment), hence 4 remaining "okay" enables here:
+        # mdss, mmss_smmu, mdss_dsi0, mdss_dsi0_phy.
+        body = (profiles.DTS_DIR / 'frag-eink.dtsi').read_text()
+        self.assertNotRegex(body, r'onyx,expected-vcom-dvr\s*=')
+        self.assertNotIn('qcom,cmd-rgb-swap-grb;', body)
+        self.assertNotIn('regulator-always-on', body)
+        self.assertEqual(body.count('status = "okay";'), 4)
 
 
 class TestBootImageCheck(unittest.TestCase):

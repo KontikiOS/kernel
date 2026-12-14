@@ -90,11 +90,11 @@ class TestProfileDtbs(unittest.TestCase):
             self.assertIn(n, names)
 
     def test_shared_rails_never_always_on(self):
-        for n in ('experimental-touchscreen', 'experimental-wireless', 'integrated'):
+        for n in ('experimental-touchscreen', 'experimental-wireless', 'integrated', 'experimental-eink', 'eink-probe'):
             root = dt.parse(dt.decompile(self.dtc, self.dtbs[n]))
             for node in root.walk():
                 if node.name in ('l3', 'l11', 'l4', 'l8', 'l5', 'l6', 'l9', 'l19', 's5', 'regulator-onyx-vsys',
-                                 'regulator-touch-vcc', 'regulator-touch-vdd'):
+                                 'regulator-touch-vcc', 'regulator-touch-vdd', 'regulator-epd-vddio'):
                     self.assertNotIn('regulator-always-on', node.props, f'{n}:{node.name}')
                     self.assertNotIn('regulator-boot-on', node.props, f'{n}:{node.name}')
 
@@ -106,6 +106,47 @@ class TestProfileDtbs(unittest.TestCase):
             bus = [n for n in root.walk() if n.name == 'i2c@c178000'][0]
             self.assertEqual(bus.props['clock-frequency'], '<0x186a0>')
             self.assertEqual(sorted(a for a, _ in dt.i2c_addresses(root)[bus.path]), [0x08, 0x34])
+            self.assertEqual(checks.dtb_checks(plan, self.dtc, dtb, DOC), [])
+
+    def test_experimental_eink_dtb_is_fail_closed(self):
+        root = dt.parse(dt.decompile(self.dtc, self.dtbs['experimental-eink']))
+        on = lambda n: any(dt.status(x) == 'okay' for x in dt.find(root, n))
+        for n in ('display-subsystem@c900000', 'dsi@c994000', 'bridge@b', 'pmic@48', 'panel@0'):
+            self.assertTrue(on(n), n)
+        panel = dt.find(root, 'panel@0')[0]
+        self.assertNotIn('onyx,expected-vcom-dvr', panel.props)
+        self.assertEqual(panel.props.get('compatible', ''), '"onyx,kontiki2-eink-link"')
+        rails = {n.prop('regulator-name', '').strip('"'): n for n in root.walk()}
+        for name in ('epd_vddio', 'onyx-vsys'):
+            self.assertNotIn('regulator-always-on', rails[name].props, name)
+            self.assertNotIn('regulator-boot-on', rails[name].props, name)
+        s5 = [n for n in root.walk() if n.name == 's5'][0]
+        self.assertEqual(s5.props['regulator-min-microvolt'], '<0x144380>')  # 1.328 V
+
+    def test_eink_probe_dtb_is_bus_only(self):
+        root = dt.parse(dt.decompile(self.dtc, self.dtbs['eink-probe']))
+        on = lambda n: any(dt.status(x) == 'okay' for x in dt.find(root, n))
+        for n in ('bridge@b', 'pmic@48'):
+            self.assertTrue(on(n), n)
+        for n in ('display-subsystem@c900000', 'panel@0'):
+            self.assertFalse(on(n), n)
+        names = {n.name for n in root.walk()}
+        for n in ('regulator-epd-vddio', 'l8', 'l11', 's5', 'l6'):
+            self.assertNotIn(n, names, n)
+
+    def test_eink_with_wireless_and_touch_shares_rails_once(self):
+        # Combined-profile guard (no shipped profile combines them): the
+        # shared pm660_l11 (touch+E-Ink) and pm660_s5/l6 (wireless+DSI)
+        # rails must still be defined exactly once, with the raised floor.
+        plan = profiles.Plan('x', {'status': 'EXPERIMENTAL',
+                                   'features': ['eink', 'wireless', 'touchscreen']}, DOC)
+        with tempfile.TemporaryDirectory() as t:
+            dtb = build_dtb(plan, t)
+            root = dt.parse(dt.decompile(self.dtc, dtb))
+            for name in ('l11', 's5', 'l6', 'l8'):
+                self.assertEqual(len([n for n in root.walk() if n.name == name]), 1, name)
+            s5 = [n for n in root.walk() if n.name == 's5'][0]
+            self.assertEqual(s5.props['regulator-min-microvolt'], '<0x144380>')  # 1.328 V
             self.assertEqual(checks.dtb_checks(plan, self.dtc, dtb, DOC), [])
 
     def test_eink_dsi_raises_the_shared_s5_floor(self):

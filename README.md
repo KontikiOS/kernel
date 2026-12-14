@@ -75,7 +75,8 @@ python3 tools/kbuild/kbuild.py release integrated
 - [`docs/research/mainline-feasibility.md`](docs/research/mainline-feasibility.md) — Linux 6.12 `sdm636.dtsi` vs Note Air 1 (`GlassineOS/linux`) and Kon-Tiki 2 subsystem portability assessment
 - [`docs/audio/AUDIO_HARDWARE_AND_BRINGUP.md`](docs/audio/AUDIO_HARDWARE_AND_BRINGUP.md) — ADSP/remoteproc, `sdm660-snd-card-skush`, AW88194 (`0x34`), firmware, Linux 6.12 backports, and `pm660_l6` cross-subsystem dependency
 - [`docs/audio/AUDIO_VALIDATION_PLAN.md`](docs/audio/AUDIO_VALIDATION_PLAN.md) — staged RAM-only hardware validation runbook for Kon-Tiki 2 speaker playback
-- [`docs/research/eink-driver-readiness.md`](docs/research/eink-driver-readiness.md) — offline Linux 6.12 driver assessment; records why no K2-specific E-Ink driver/DTS patch is staged yet
+- [`docs/research/eink-driver-readiness.md`](docs/research/eink-driver-readiness.md) — earlier offline assessment (superseded; kept for the record)
+- [`docs/research/eink-k2-stack.md`](docs/research/eink-k2-stack.md) — the `experimental-eink` display stack (MDSS/DSI + TC358762 + MAX17135 + SEPDC tools), fail-closed HV policy and remaining blockers; [staged hardware runbook](docs/research/eink-bringup-runbook.md)
 - [M2 overview](docs/milestones/M2-ram-bringup.md) — probe results, DT memory/USB audit and host build outline
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide

@@ -1,0 +1,32 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] drm/msm/dsi: opt-in GRB swap for command-mode hosts
+
+Onyx e-ink software-TCON links carry stock frame words byte-for-byte
+(stock CMD_CFG0 = 0x40008, GRB order). Add the opt-in DT property
+qcom,cmd-rgb-swap-grb selecting SWAP_GRB in command mode; the default
+RGB order is unchanged. The Kon-Tiki 2 fragment does not set the
+property yet: byte order is a low-voltage link-stage check.
+Evidence: OFFLINE (adapted from GlassineOS linux, 6.12 context).
+
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index a98d24b..cc6a52d 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -758,8 +758,15 @@ static void dsi_ctrl_enable(struct msm_dsi_host *msm_host,
+ 		data = DSI_VID_CFG1_RGB_SWAP(SWAP_RGB);
+ 		dsi_write(msm_host, REG_DSI_VID_CFG1, 0);
+ 	} else {
+-		/* Do not swap RGB colors */
+-		data = DSI_CMD_CFG0_RGB_SWAP(SWAP_RGB);
++		/*
++		 * Onyx e-ink software-TCON links send stock frame words
++		 * byte-for-byte (stock CMD_CFG0 GRB order). Opt-in via DT
++		 * "qcom,cmd-rgb-swap-grb"; default keeps RGB order.
++		 */
++		if (of_property_read_bool(msm_host->pdev->dev.of_node, "qcom,cmd-rgb-swap-grb"))
++			data = DSI_CMD_CFG0_RGB_SWAP(SWAP_GRB);
++		else
++			data = DSI_CMD_CFG0_RGB_SWAP(SWAP_RGB);
+ 		data |= DSI_CMD_CFG0_DST_FORMAT(dsi_get_cmd_fmt(mipi_fmt));
+ 		dsi_write(msm_host, REG_DSI_CMD_CFG0, data);
+ 

@@ -15,7 +15,7 @@ Base: `gpio-bringup` `7a98ac5` (contains `main`). Each merge is `--no-ff`.
 | 4 | storage-bringup | `1d6785c` | `cf6f81d` | `VERIFIED_DEVICE` |
 | 5 | wireless-bringup | `bbbc5bb` | `c2be064` | `OFFLINE` |
 | 6 | audio-bringup | `0a705e2` | `eb7bf0d` | `OFFLINE` |
-| 7 | eink-bringup | `09d114c` | `1fd2eb4` | `BLOCKED` |
+| 7 | eink-bringup | `09d114c` (research merge) → `20f2041` (offline stack) | `1fd2eb4`; stack ported in `kernel-integration-eink` (patches `0015`/`0016`, group `eink`) | `OFFLINE` |
 | 8 | charger-bringup | `691d48a` | ported in `kernel-integration-next` (no git merge; patch renumbered `0014`, group `charger-monitor`) | `OFFLINE` |
 | 9 | idle-bringup | `abb77c9` | ported in `kernel-integration-next` (no kernel patch; `frag-idle-safe`) | `OFFLINE` |
 
@@ -43,6 +43,7 @@ states stay unreachable; no `wakeup-source` anywhere, per policy). New profiles:
 |---|---|
 | `README.md` (all branches) | union, duplicates removed |
 | Patch numbers `0001`-`0007` reused by different branches | renumbered `0000`-`0013`, order and SHA-256 in `series.json`, zero fuzz |
+| Patch numbers `0014`/`0015` reused (charger vs E-Ink, kernel-integration-eink) | charger keeps `0014`; E-Ink renumbered `0015`/`0016`, SHA-256 unchanged, groups disjoint |
 | pd-mapper patch written twice (wireless/audio) | one patch, hunks regenerated |
 | Patches that only added a board DTS (`emmc-ro`, `wireless`, `audio`) | dropped; the DT lives in `tools/boot/dts/` |
 | Six standalone board DTS with private copies of `vph_pwr`, USB, RPM regulators | replaced by `board` + `regulators` + `frag-*`; legacy files removed |
@@ -86,3 +87,59 @@ fixed the two known experimental-profile failures at their root, without weakeni
 Rebuilding `integrated` on this branch reproduced sha256
 `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` exactly, i.e. no regression to
 the verified combined image. None of the new images has been run on hardware.
+
+## kernel-integration-eink builds (offline only, no device)
+
+`eink-bringup@20f2041` was ported onto `kernel-integration-next@6343e1f` through
+[ADDING_DRIVERS.md](ADDING_DRIVERS.md) (no git merge of the bring-up branch; the source
+branch is untouched for the parallel audit). Resolutions specific to this port:
+
+- **Patch-number conflict `0014`/`0015`**: charger keeps `0014`
+  (`0014-power-supply-qcom-smb2-monitor.patch`, group `charger-monitor`); the E-Ink link
+  driver becomes `0015-drm-panel-onyx-k2-eink-link.patch` and the DSI GRB opt-in
+  `0016-drm-msm-dsi-cmd-rgb-swap-grb.patch` (group `eink`). Renumbering changes no patch
+  bytes: both SHA-256 values carry over verbatim (`61192581…`, `bb8dcf60…`).
+- **DTS**: `frag-eink.dtsi` is taken over with its BLSP I2C8 block extracted into the
+  shared, guarded `bus-blsp-i2c8.dtsi` (bus + `bridge@b`/`pmic@48`, defined once), which
+  the new stage-0 fragment `frag-eink-probe.dtsi` also includes. No hardware node is
+  defined twice; `kontiki2-board.dtsi` keeps the charger disabled and MDSS disabled by
+  default (the E-Ink fragment re-enables exactly MDSS/DSI0/PHY/SMMU).
+- **Regulators** (`kontiki2-regulators.dtsi`, order of existing nodes preserved):
+  `pm660l_l8` 3.0 V added under `KONTIKI2_RAIL_EINK`; `pm660_s5`/`pm660_l6` guards widened
+  to `WIRELESS || EINK_DSI` (s5 floor 1.328 V with `EINK_DSI`, unchanged 1.224 V for
+  wireless-only); `pm660_l11` guard widened to `TOUCH || EINK` (single shared definition,
+  never always-on). E-Ink claims TLMM 35/42/43/45/52/55 and the MDSS `pclk`/`byte` clocks,
+  used by no other fragment; the panel polls power-good, so no interrupt is claimed.
+- **Policy**: `CONFIG_DRM` stays forbidden everywhere except through the `eink` feature's
+  `allow_forbid_config` (enforced in `profiles.py` + `checks.config_checks`, with a
+  sneaking-DRM negative test); `CONFIG_FB` stays forbidden even for eink. HV remains
+  fail-closed (`checks.eink_fail_closed`: no `onyx,expected-vcom-dvr`, no
+  `qcom,cmd-rgb-swap-grb`, no always-on E-Ink rail, factory GPIOs/addresses, s5 floor).
+- **Staged profiles**: `eink-probe` (stage H0e: bus only, nothing powered, no DRM —
+  `checks.eink_probe_bus_only`) was added; `experimental-eink` covers runbook H1/H3
+  (`hv=0` by construction). HV (H5) is deliberately not a profile. Neither E-Ink profile
+  is in `integrated`; both extend `peripherals` without storage.
+
+`kbuild.py build --force` passed for every affected profile (all gates: static-lint,
+final-config, vmlinux-symbols, dtb, dt-config-pairing, boot-image), and the full offline
+suite (`tools/run_offline_tests.py --tier full`) passed with 129 tests, 0 skipped.
+SHA-256 of the produced images:
+
+| Profile | Image SHA-256 |
+|---|---|
+| `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` |
+| `experimental-eink` | `b1589a5d32bbd4122b22e3505b5be82839ba730d457f0a0f637ed3077741393a` |
+| `experimental-wireless` | `51c9d8ba377cd17e82074ac55455ebbfd99a8e51491114107f8e84ec86e0aac0` |
+| `experimental-touchscreen` | `e1ba07f3bf7990b94cc7f61d5436644f85482098ad3d7b047e674e053bf86d7e` |
+| `charging-monitor` | `58e45fcd5a60aa88754fc4801cbe26efadaf832af8b2526162a18117555d147a` |
+| `idle-safe` | `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` |
+
+(The last four DTBs are bit-identical to their `kernel-integration-next` builds, so the
+regulator-guard widening changed no existing profile.)
+
+The `experimental-eink` digest is bit-identical to the `eink-bringup@20f2041` build, i.e.
+the port changed no compiled byte (renumbering and the bus-file extraction are invisible
+in the image). Rebuilding `integrated` here again reproduced
+`2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` exactly (DTB
+`e25043d848738210260965b43dddf4a4634f5486318bba79d4eca3732ede5615` likewise unchanged), so
+the hardware-verified combined image did not regress. No image was run on hardware.

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// BLSP I2C8 (i2c@c1b8000) hosts the E-Ink TC358762 bridge (0x0b) and the
+// MAX17135 PMIC (0x48) at the stock 100 kHz. The bus and its two child
+// nodes are defined ONCE here; included by frag-eink-probe (stage-0
+// bus-only diagnostic) and frag-eink (full link). No driver binds to the
+// children by themselves: the panel link driver looks them up by
+// phandle only when the panel probes.
+#ifndef KONTIKI2_BUS_BLSP_I2C8_DTSI
+#define KONTIKI2_BUS_BLSP_I2C8_DTSI
+&blsp_i2c8 {
+	status = "okay";
+	clock-frequency = <100000>;
+
+	epd_bridge: bridge@b {
+		compatible = "onyx,k2-tc358762";
+		reg = <0x0b>;
+	};
+
+	epd_pmic: pmic@48 {
+		compatible = "onyx,k2-max17135";
+		reg = <0x48>;
+	};
+};
+#endif

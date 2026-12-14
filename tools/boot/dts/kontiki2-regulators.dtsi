@@ -13,6 +13,8 @@
 //   KONTIKI2_RAIL_EMMC     l4b (VCC), l8a (VCCQ)            VERIFIED_DEVICE
 //   KONTIKI2_RAIL_TOUCH    l3b (VCC), l11a (VDD)            offline only
 //   KONTIKI2_RAIL_WIRELESS s5a l5a l6a l9a l19a, l13 load   offline only
+//   KONTIKI2_RAIL_EINK     l8b (MAX17135 V3P3), l11a (vdd1v8) offline only
+//   KONTIKI2_RAIL_EINK_DSI s5a/l6a for MDSS DSI0 vdda, s5 floor 1.328 V
 //
 // Shared-rail notes are in docs/integration/POWER_RAILS.md.
 &rpm_requests {
@@ -60,6 +62,18 @@
 			regulator-allow-set-load;
 		};
 #endif
+#ifdef KONTIKI2_RAIL_EINK
+		/*
+		 * Stock pm660l_l8 -> MAX17135 vdd (V3P3): factory DT pins the
+		 * PMIC supply at 3.0 V (constraints 3.0-3.4 V). Consumer-switched
+		 * by the E-Ink link driver only; never always-on.
+		 */
+		vreg_l8b_3p0: l8 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+#endif
 		/* Stock pm660l_l7: 2.700-3.125 V -> qusb_phy0 vdda33-supply. */
 		vreg_l7b_3p125: l7 {
 			regulator-min-microvolt = <2700000>;
@@ -83,9 +97,11 @@
 		compatible = "qcom,rpm-pm660-regulators";
 		vdd_s4-supply = <&vph_pwr>;
 		vdd_l8_l9_l10_l11_l12_l13_l14-supply = <&vreg_s4a_2p04>;
-#ifdef KONTIKI2_RAIL_WIRELESS
+#if defined(KONTIKI2_RAIL_WIRELESS) || defined(KONTIKI2_RAIL_EINK_DSI)
 		vdd_s5-supply = <&vph_pwr>;
 		vdd_l1_l6_l7-supply = <&vreg_s5a_1p35>;
+#endif
+#ifdef KONTIKI2_RAIL_WIRELESS
 		vdd_l5-supply = <&vreg_s2b_1p05>;
 		vdd_l15_l16_l17_l18_l19-supply = <&vreg_bob>;
 #endif
@@ -96,7 +112,7 @@
 			regulator-enable-ramp-delay = <200>;
 			regulator-always-on;
 		};
-#ifdef KONTIKI2_RAIL_WIRELESS
+#if defined(KONTIKI2_RAIL_WIRELESS) || defined(KONTIKI2_RAIL_EINK_DSI)
 		/*
 		 * Stock pm660_s5: 1.224-1.350 V, parent of pm660_l6. The stock
 		 * MDSS DSI0 (E-Ink) also takes vdda-1p2 from pm660_l6, so as soon
@@ -113,12 +129,16 @@
 			regulator-enable-ramp-delay = <200>;
 			regulator-allow-set-load;
 		};
+#endif
+#ifdef KONTIKI2_RAIL_WIRELESS
 		/* Stock pm660_l5: 0.525-0.950 V; icnss requests 0.848 V (0xcf080). */
 		vreg_l5a_0p848: l5 {
 			regulator-min-microvolt = <848000>;
 			regulator-max-microvolt = <848000>;
 			regulator-enable-ramp-delay = <250>;
 		};
+#endif
+#if defined(KONTIKI2_RAIL_WIRELESS) || defined(KONTIKI2_RAIL_EINK_DSI)
 		/* Stock pm660_l6: 1.200-1.370 V -> WCN3990 vdd-1.3-rfa / BT vddrf (shared with DSI0). */
 		vreg_l6a_1p3: l6 {
 			regulator-min-microvolt = <1200000>;
@@ -156,7 +176,7 @@
 			regulator-enable-ramp-delay = <250>;
 			regulator-always-on;
 		};
-#ifdef KONTIKI2_RAIL_TOUCH
+#if defined(KONTIKI2_RAIL_TOUCH) || defined(KONTIKI2_RAIL_EINK)
 		/*
 		 * Stock pm660_l11: 1.78-1.95 V. Touch VDD reference; the E-Ink
 		 * bridge/PMIC vdd1v8 hangs on the same rail (see POWER_RAILS.md),
