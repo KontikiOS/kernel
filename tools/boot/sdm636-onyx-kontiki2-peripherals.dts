@@ -8,17 +8,6 @@
 #include "sdm636-onyx-kontiki2-review.dts"
 
 / {
-	gpio-keys {
-		compatible = "gpio-keys";
-
-		key-volume-up {
-			label = "Volume Up";
-			gpios = <&pm660l_gpios 7 GPIO_ACTIVE_LOW>;
-			linux,code = <KEY_VOLUMEUP>;
-			debounce-interval = <15>;
-		};
-	};
-
 	/*
 	 * Stock onyx-vsys: 1.8 V rail switched by TLMM 40. No always-on or
 	 * boot-on: only its consumers (the frontlight) turn it on.
@@ -62,19 +51,20 @@
 		/*
 		 * VERIFIED_DEVICE: Bank A (led@0) is warm amber and Bank B (led@1)
 		 * is cold white on Kon-Tiki 2 (opposite of stock lm3630,bank_swap=<0>
-		 * inference). Mainline programs full-scale current 0x1f (stock: 0x0a),
-		 * so keep brightness low or patch REG_I_A/REG_I_B before full scale.
+		 * inference). Match stock lm3630,max_current = <0x0a> (12.5 mA).
 		 */
 		led@0 {
 			reg = <0>;
 			label = "warm";
 			default-brightness = <0>;
+			led-max-microamp = <12500>;
 		};
 
 		led@1 {
 			reg = <1>;
 			label = "white";
 			default-brightness = <0>;
+			led-max-microamp = <12500>;
 		};
 	};
 };

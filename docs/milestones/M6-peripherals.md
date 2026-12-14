@@ -18,19 +18,16 @@ completed on the physical unit (`<device-serial-redacted>`, stock Android `13752
   - Independent channel control (`0` / `4` / `16` / `24`) and full off
     (`REG_CTRL = 0x00`, `REG_BRT_A = 0x00`, `REG_BRT_B = 0x00`) verified via
     sysfs and `/sys/kernel/debug/regmap/0-0038/registers`.
-  - **Factory current discrepancy (`VERIFIED_DEVICE` + `VERIFIED_SOURCE`):**
-    Mainline `lm3630a_bl.c` hardcodes `REG_I_A (0x05) = 0x1f` and
-    `REG_I_B (0x06) = 0x1f` (`28.25 mA` full-scale) vs. factory DTB
-    `lm3630,max_current = <0x0a>` (`12.5 mA`). Testing stayed at low brightness
-    (`<= 24`); patching full-scale current support is recommended before high
-    brightness use. Also note `systemd-backlight@.service` raises `0` to `12`
-    (~5%) during Debian systemd startup unless masked/configured.
+  - **Factory current limit & startup brightness (`VERIFIED_DEVICE`):**
+    Added `tools/boot/patches/0003-backlight-lm3630a-max-current.patch` (`led-max-microamp = <12500>` on `led@0` and `led@1`) and `CMDLINE_EXTRA="systemd.restore_state=0"` in `build_ram_kernel.sh` / `build_mainline_boot.py`.
+    Verified on hardware in `build-trixie-v2` (`boot/konos-mainline-probe.img` SHA-256 `dcc617ad80eb633fd954836fb43a79d2cac49625bc85c1024090a9c875b2bba4`) **before** writing to sysfs backlight:
+    - `REG_I_A (0x05) = 0x0a` and `REG_I_B (0x06) = 0x0a` (`12.5 mA`, matching stock `lm3630,max_current = <0x0a>`).
+    - `warm` and `white` start at `brightness = 0`, `actual_brightness = 0`, `REG_BRT_A = 0x00`, `REG_BRT_B = 0x00` (`systemd-backlight` skipped clamping via `systemd.restore_state=0`).
+    - Toggle check (`warm = 16 -> 0`, `white = 16 -> 0`) preserved `REG_I_A/B = 0x0a` with `REG_FAULT = 0x00`.
 - **`VERIFIED_DEVICE` — physical buttons (`evdev`):**
   - Power button → `/dev/input/event0` (`pm8941_pwrkey`), `KEY_POWER` (`val=1/0`).
   - Bottom-bezel button → `/dev/input/event1` (`pm8941_resin`), `KEY_BACK` (`val=1/0`).
-  - Only **two** physical buttons exist on the Kon-Tiki 2 chassis; factory
-    `gpio_keys/vol_up` (`pm660l_gpios 7`, `/dev/input/event2`) has no physical
-    key on this unit.
+  - Only **two** physical buttons exist on the Kon-Tiki 2 chassis (`KEY_VOLUMEUP` / `gpio-keys` removed from `sdm636-onyx-kontiki2-peripherals.dts` and confirmed absent in `/proc/bus/input/devices`).
 - **`VERIFIED_DEVICE` — power-button indicator (`PM660L LPG`):**
   - `blue:status` (LPG channel 1) and `red:status` (LPG channel 3) visually
     confirmed on the power button LED (`brightness = 64` -> `0`).

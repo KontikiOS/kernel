@@ -23,6 +23,7 @@ DTS_NAME = "sdm636-onyx-kontiki2-peripherals.dts"
 PATCHES = (
     "0001-pinctrl-msm-tlmm-diag.patch",
     "0002-backlight-lm3630a-vdd-supply.patch",
+    "0003-backlight-lm3630a-max-current.patch",
 )
 
 
@@ -55,12 +56,12 @@ class TestPeripheralArtifacts(unittest.TestCase):
         self.assertIn("vdd-supply = <&onyx_vsys>;", dts)
         self.assertIn("gpio = <&tlmm 40 GPIO_ACTIVE_HIGH>;", dts)
         self.assertIn("enable-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;", dts)
-        self.assertIn("gpios = <&pm660l_gpios 7 GPIO_ACTIVE_LOW>;", dts)
-        self.assertIn("linux,code = <KEY_VOLUMEUP>;", dts)
+        self.assertNotIn("KEY_VOLUMEUP", dts)
+        self.assertNotIn("gpio-keys", dts)
         self.assertIn("linux,code = <KEY_BACK>;", dts)
-        self.assertIn("debounce-interval = <15>;", dts)
         # The frontlight stays dark until userspace sets a brightness.
         self.assertEqual(dts.count("default-brightness = <0>;"), 2)
+        self.assertEqual(dts.count("led-max-microamp = <12500>;"), 2)
 
     def test_config_fragment(self):
         cfg = (BOOT_DIR / "peripherals.config").read_text().splitlines()
@@ -89,6 +90,11 @@ class TestPeripheralArtifacts(unittest.TestCase):
             vdd.index("devm_regulator_get_enable_optional"), vdd.index("devm_gpiod_get_optional")
         )
         self.assertIn("+  vdd-supply:", vdd)
+        curr = (BOOT_DIR / "patches" / PATCHES[2]).read_text()
+        self.assertIn("led-max-microamp", curr)
+        self.assertIn("pdata->leda_max_curr", curr)
+        self.assertIn("pdata->ledb_max_curr", curr)
+        self.assertLess(curr.index("REG_I_A"), curr.index("REG_CTRL"))
 
     def test_compile_dtb_and_dry_run_patches_if_present(self):
         clang = LLVM_BIN / "clang"
@@ -136,16 +142,16 @@ class TestPeripheralArtifacts(unittest.TestCase):
             'regulator-name = "onyx-vsys";',
             'regulator-min-microvolt = <0x1b7740>;',
             'regulator-max-microvolt = <0x1b7740>;',
-            'linux,code = <0x73>;',
             'linux,code = <0x74>;',
             'linux,code = <0x9e>;',
             'qcom,power-source = <0x01>;',
             'pins = "gpio40";',
         ):
             self.assertTrue(chk in d, f"DTB missing {chk}")
-        for prop in ("gpio-hog;", "wakeup-source;"):
+        for prop in ("gpio-hog;", "wakeup-source;", "linux,code = <0x73>;"):
             self.assertFalse(prop in d, f"unexpected {prop}")
         self.assertEqual(d.count("default-brightness = <0x00>;"), 2)
+        self.assertEqual(d.count("led-max-microamp = <0x30d4>;"), 2)
 
         # The frontlight supply must resolve to onyx-vsys, not to some other rail.
         vsys, lm = _node(d, "regulator-onyx-vsys"), _node(d, "lm3630a@38")
