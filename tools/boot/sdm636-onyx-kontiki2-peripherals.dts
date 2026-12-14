@@ -60,20 +60,20 @@
 		enable-gpios = <&tlmm 76 GPIO_ACTIVE_HIGH>;
 
 		/*
-		 * Bank A = white, bank B = warm is INFERRED from the stock
-		 * lm3630,bank_swap = <0>; swap the labels if the device disagrees.
-		 * Mainline programs full-scale current 0x1f (stock: 0x0a), so
-		 * bring the frontlight up starting from low brightness.
+		 * VERIFIED_DEVICE: Bank A (led@0) is warm amber and Bank B (led@1)
+		 * is cold white on Kon-Tiki 2 (opposite of stock lm3630,bank_swap=<0>
+		 * inference). Mainline programs full-scale current 0x1f (stock: 0x0a),
+		 * so keep brightness low or patch REG_I_A/REG_I_B before full scale.
 		 */
 		led@0 {
 			reg = <0>;
-			label = "white";
+			label = "warm";
 			default-brightness = <0>;
 		};
 
 		led@1 {
 			reg = <1>;
-			label = "warm";
+			label = "white";
 			default-brightness = <0>;
 		};
 	};
