@@ -75,7 +75,8 @@
     "RRADC"
    ],
    "evidence": "OFFLINE",
-   "merge_commit": "5b7aa20934afa9b866eb5a8dd98caf2aac228a7a"
+   "merge_commit": "5b7aa20934afa9b866eb5a8dd98caf2aac228a7a",
+   "followup_merge_commit": "c1bead06c7eb8c9411871e4097acb1547b31e4b5"
   },
   {
    "component": "wireless-bringup",

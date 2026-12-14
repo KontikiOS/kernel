@@ -57,9 +57,12 @@
 
 ### Host Unit Tests & Current Boot Workflow
 ```sh
-# 1. Verify mainline boot & ram-probe image packagers offline
-python3 -m unittest discover -s tools/boot -v
+# Integrated build pipeline (develop): one command per profile, see docs/integration/
+python3 tools/kbuild/kbuild.py profiles -v
+python3 tools/run_offline_tests.py            # full gate: fails on missing inputs, never skips
+python3 tools/kbuild/kbuild.py release integrated
 ```
+`tools/boot/build_ram_kernel.sh` is deprecated and exits unless `KONTIKI_LEGACY_BUILD=1`. Integration architecture, profiles, power rails, the hardware runbook and the subsystem status table: [`docs/integration/`](docs/integration/README.md).
 - **Physical RAM-only boot safety rules:** Never use `fastboot flash` or `erase`. Always check `adb` state (`Kon_Tiki2`, `sys.boot_completed=1`, `13752`), apply the host USB `18d1:d00d:k` quirk *before* Fastboot connects if separate `getvar` calls stall, query `fastboot getvar unlocked getvar product` in a **single** process, and observe the full procedure in [M2 Handoff & Recovery Guide](docs/milestones/M2-handoff.md).
 - **Manual recovery from unresponsive probe or `05c6:900e`:** Hold **Power ~20 s** until hardware reset, release, wait a few seconds, then hold **Power ~3 s** to boot back into stock Android, and confirm `adb get-state` before any further step. Keep an off-host EDL backup (`KontikiOS/edl-discovery`) before testing hardware.
 

@@ -1,0 +1,37 @@
+# Hardware subsystem status
+
+Evidence labels: **`VERIFIED_DEVICE`** (observed on the reader), **`VERIFIED_SOURCE`**
+(factory DTB / source), **`OFFLINE`** (builds and DTB checks only), **`UNKNOWN`**, **`BLOCKED`**.
+"In `integrated`" means the component is part of the combined image; that image itself has
+not yet been run (see the runbook). Last updated at integration of `develop`
+(component heads are in [INTEGRATION_MANIFEST.md](INTEGRATION_MANIFEST.md)).
+
+| Subsystem | Branch / head | Evidence | Profile(s) | In `integrated` | Open items |
+|---|---|---|---|---|---|
+| Linux 6.12 RAM boot, Debian 13 systemd | gpio-bringup `7a98ac5` | `VERIFIED_DEVICE` (r5, 30 min) | all | yes | |
+| USB NCM / SSH | gpio-bringup | `VERIFIED_DEVICE` | all | yes | |
+| TLMM reservation `<8 4>` | gpio-bringup | `VERIFIED_DEVICE` (all 110 lines read) | base and up | yes | `recovery` keeps `<0 114>` |
+| SW_LID (GPIO 105) | gpio-bringup | `VERIFIED_DEVICE` | base and up | yes | no wakeup, no autosleep |
+| RPM power domains, CPUfreq/OPP, TSENS, PM660 VADC | gpio-bringup | `VERIFIED_DEVICE` (Stage 1) | base and up | yes | no OSM/DVFS (`M5` gap) |
+| Power and Back keys | peripherals-bringup `2c16bf9` | `VERIFIED_DEVICE` | peripherals, integrated | yes | long-press PON reset `UNKNOWN` |
+| PM660L LPG power-button LED | peripherals-bringup | `VERIFIED_DEVICE` (blue, red visual; green sysfs only) | peripherals, integrated | yes | green visual `UNKNOWN`; `power-source` `INFERRED` |
+| LM3630A frontlight, 12.5 mA | peripherals-bringup | `VERIFIED_DEVICE` (`REG_I_A/B=0x0a`, dark at boot) | peripherals, integrated | yes | needs `systemd.restore_state=0` (in cmdline) |
+| eMMC HS400, read-only guard `LOCKED` | storage-bringup `1d6785c` | `VERIFIED_DEVICE` | storage-ro, integrated | yes | QEMU adversary harness not re-run on this host |
+| FT5436 touchscreen | touchscreen-bringup `f9d5fbc` | `OFFLINE` (first probe failed on device; FT5436-specific init not re-tested) | experimental-touchscreen | no | axis mapping `UNKNOWN`; I2C4 now 100 kHz |
+| Battery fuel gauge + RRADC (monitor-only) | battery-bringup `60b1fce` | `OFFLINE` | experimental-battery | no | charger deliberately absent |
+| Charging control | charger-bringup (other agent) | not integrated | - | no | out of scope |
+| WCN3990 Wi-Fi / Bluetooth | wireless-bringup `bbbc5bb` | `OFFLINE` | experimental-wireless | no | firmware, `pm660_l6` sharing with DSI |
+| ADSP, Q6 audio, AW88194 | audio-bringup `0a705e2` | `OFFLINE` | experimental-audio | no | firmware, validation plan |
+| E-Ink (ED078KH4, TC358762, MAX17135) | eink-bringup `09d114c` | `BLOCKED` (no K2 driver/timing) | experimental-eink (refuses to build) | no | see `docs/research/eink-driver-readiness.md` |
+| Suspend / resume | - | `UNKNOWN` | - | no | autosleep is forbidden by policy |
+| GPU, camera, modem data | - | not attempted | - | no | |
+
+## Integration-level evidence
+
+| Claim | How it was checked | Level |
+|---|---|---|
+| Unified DT is equivalent to each branch DT | node-by-node, phandle-normalised comparison of the legacy and new DTBs | offline |
+| `integrated` has no unverified driver/node/rail | profile definition, symbol check on `vmlinux`, DTB `owns_nodes` and rail checks | offline |
+| eMMC guard is preserved | patch content test, final `.config` (`LOCKED=y`), DT<->config pairing, `mmc_ro_guard*` symbols, command line | offline (QEMU harness not run) |
+| Frontlight cannot come on / exceed 12.5 mA | DTB check (<=12500 µA, brightness 0, vsys not always-on) + `restore_state=0` in the image | offline |
+| `integrated` image boots and passes the combined checks | - | **not run** |
