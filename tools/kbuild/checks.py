@@ -145,6 +145,31 @@ def charging_monitor_only(plan, root, doc):
     return errs
 
 
+def dvfs_readonly(plan, root, doc):
+    # dvfs-ro: diagnostic node enabled read-only, never active.  No
+    # CPU may gain operating-points-v2 (no cpufreq policy may appear),
+    # and the active-scaling DT request must be absent (the driver
+    # also refuses it at probe; this check keeps the DTB honest even
+    # if the driver is ever replaced).
+    errs = []
+    nodes = dt.find(root, 'osm-diag@179c0000')
+    if len(nodes) != 1:
+        return [f'expected exactly one OSM diagnostic node, found {len(nodes)}']
+    n = nodes[0]
+    if dt.status(n) != 'okay':
+        errs.append('dvfs-ro: OSM diagnostic node must be enabled (read-only)')
+    if 'qcom,read-only' not in n.props:
+        errs.append('dvfs-ro: qcom,read-only is required (driver refuses to probe without it)')
+    if 'qcom,active-scaling-experimental' in n.props:
+        errs.append('dvfs-ro: qcom,active-scaling-experimental is forbidden (active scaling is BLOCKED)')
+    if dt.cells(n.props.get('qcom,corner-counts', ''))[:1] != [[8, 7]]:
+        errs.append(f"dvfs-ro: qcom,corner-counts must be <8 7> (factory apc0/apc1), got {n.props.get('qcom,corner-counts')}")
+    for cpu in root.walk():
+        if cpu.name.startswith('cpu@') and 'operating-points-v2' in cpu.props:
+            errs.append(f'{cpu.path}: operating-points-v2 must stay absent in dvfs-ro (no cpufreq policy)')
+    return errs
+
+
 def idle_retention_only(plan, root, doc):
     errs = []
     pm = dt.phandle_map(root)
@@ -263,7 +288,8 @@ NAMED = {'frontlight_safety': frontlight_safety, 'emmc_fail_closed': emmc_fail_c
          'charging_monitor_only': charging_monitor_only,
          'idle_retention_only': idle_retention_only,
          'eink_fail_closed': eink_fail_closed,
-         'eink_probe_bus_only': eink_probe_bus_only}
+         'eink_probe_bus_only': eink_probe_bus_only,
+         'dvfs_readonly': dvfs_readonly}
 
 
 def dtb_checks(plan, dtc, dtb, doc):
@@ -293,6 +319,13 @@ def config_checks(plan, dotconfig_text, doc, resolved):
         errs.append('charging-monitor: CONFIG_CHARGER_QCOM_SMB2 must be y (monitor-only reporting)')
     if 'charger-monitor' in plan.features and have.get('CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL', 'n') != 'n':
         errs.append('charging-monitor: CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL must stay unset')
+    # OSM diagnostic: built only for dvfs-ro, and only read-only
+    # (active scaling is BLOCKED and its symbol is policy-forbidden).
+    dvfs_diag = have.get('CONFIG_KONTIKI2_OSM_DIAG', 'n')
+    if dvfs_diag != 'n' and 'dvfs-ro' not in plan.features:
+        errs.append('CONFIG_KONTIKI2_OSM_DIAG is only allowed in dvfs-ro (read-only diagnostic)')
+    if 'dvfs-ro' in plan.features and dvfs_diag != 'y':
+        errs.append('dvfs-ro: CONFIG_KONTIKI2_OSM_DIAG must be y (read-only diagnostic)')
     errs += kconfig.check_assertions(dotconfig_text, pol['debian_required_config'])
     if plan.storage:
         errs += kconfig.check_assertions(dotconfig_text, pol['storage_requires_config'])
@@ -324,6 +357,18 @@ def cross_checks(plan, dotconfig_text, root):
         errs.append('CONFIG_CHARGER_QCOM_SMB2 is built in but the DTB leaves the charger disabled (driver/node mismatch)')
     if ch_on and 'qcom,active-charging-experimental' in ch[0].props:
         errs.append('charger DT requests active charging: refusing (active control is out of scope)')
+    # DVFS diagnostic DT <-> config pairing, same fail-closed shape:
+    # the OSM diag node may be enabled only when the read-only driver
+    # is built in, the driver only when the node is enabled, and an
+    # active-scaling DT request is refused in every profile.
+    dv = dt.find(root, 'osm-diag@179c0000')
+    dv_on = bool(dv) and dt.status(dv[0]) == 'okay'
+    if dv_on and have.get('CONFIG_KONTIKI2_OSM_DIAG') != 'y':
+        errs.append('OSM diagnostic enabled in the DTB without CONFIG_KONTIKI2_OSM_DIAG=y: refusing')
+    if not dv_on and have.get('CONFIG_KONTIKI2_OSM_DIAG', 'n') != 'n':
+        errs.append('CONFIG_KONTIKI2_OSM_DIAG is built in but the DTB leaves the OSM diagnostic disabled (driver/node mismatch)')
+    if dv_on and 'qcom,active-scaling-experimental' in dv[0].props:
+        errs.append('DVFS DT requests active scaling: refusing (active scaling is BLOCKED)')
     return errs
 
 

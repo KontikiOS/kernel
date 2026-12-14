@@ -92,6 +92,15 @@ class Plan:
         # above). Every other profile must leave SMB2 unset.
         if values.get('CONFIG_CHARGER_QCOM_SMB2', 'n') != 'n' and 'charger-monitor' not in self.features:
             raise ProfileError(f'{self.name}: CONFIG_CHARGER_QCOM_SMB2 is only allowed in charging-monitor (monitor-only)')
+        # OSM diagnostic: built only for dvfs-ro (read-only debugfs).
+        # Active scaling has no config symbol to enable: the
+        # dvfs-active feature is BLOCKED and
+        # CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL is policy-forbidden.
+        dvfs_diag = values.get('CONFIG_KONTIKI2_OSM_DIAG', 'n')
+        if dvfs_diag != 'n' and 'dvfs-ro' not in self.features:
+            raise ProfileError(f'{self.name}: CONFIG_KONTIKI2_OSM_DIAG is only allowed in dvfs-ro (read-only diagnostic)')
+        if 'dvfs-ro' in self.features and dvfs_diag != 'y':
+            raise ProfileError(f'{self.name}: dvfs-ro requires CONFIG_KONTIKI2_OSM_DIAG=y')
         if self.storage:
             miss = [a for a in pol['storage_requires_config']
                     if kconfig.parse_text(a).popitem() not in values.items()]

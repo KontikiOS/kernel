@@ -81,6 +81,7 @@ python3 tools/kbuild/kbuild.py release integrated
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`docs/milestones/M5-cpufreq-thermal.md`](docs/milestones/M5-cpufreq-thermal.md) — M5 CPU frequency scaling, OPP, RPM-SMD, regulator & thermal analysis (`Stage 1` `VERIFIED_DEVICE`: `qcom-rpmpd`, 11 thermal zones, PM660 VADC live)
+- [`docs/milestones/M5-stage2-dvfs.md`](docs/milestones/M5-stage2-dvfs.md) — M5 Stage 2 SDM636 OSM/CPRh research (`OFFLINE`): factory/stock register map, 5-field LUT decode, TZ-ownership analysis, read-only `experimental-dvfs-ro` diagnostic (patch 0015); active scaling `BLOCKED` pending hardware readback
 - [`docs/milestones/M6-peripherals.md`](docs/milestones/M6-peripherals.md) — M6 frontlight, physical buttons and power-button LED (offline only)
 - [`docs/milestones/M8-battery.md`](docs/milestones/M8-battery.md) — M8 monitor-only battery/FG/charger analysis: factory PMIC peripherals, 3150 mAh profile, read-only FG backport, charger probe-write blocker (offline-verified, no device boot)
 - [`docs/milestones/M8-charger.md`](docs/milestones/M8-charger.md) — M8 Stage 2 monitor-only SMB2 charger (`charging-monitor` profile; active charging deliberately not integrated)

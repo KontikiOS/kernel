@@ -22,9 +22,11 @@ not yet been run (see the runbook). Last updated in `kernel-integration-eink` (E
 | Battery fuel gauge + RRADC (monitor-only) | battery-bringup `60b1fce` | `OFFLINE` (FG **reading** verified on device; RRADC/features not) | experimental-battery, charging-monitor, idle-safe | no | device-chemistry from the M8 review |
 | Charging reporting (SMB2 monitor-only) | charger-bringup `691d48a` | `OFFLINE` | charging-monitor | no | active charging control deliberately **not** integrated: ACTIVE_EXPERIMENTAL policy-forbidden, no active DT property |
 | CPU idle (retention-only) + PM660 RTC | idle-bringup `abb77c9` | `OFFLINE` | idle-safe | no | deep power-collapse/cluster states and wakeup-source deliberately not integrated; no suspend |
+| SDM636 OSM/CPRh read-only diagnostic | dvfs-bringup (this branch, from `6343e1f`) | `OFFLINE` | experimental-dvfs-ro | no | hardware readback not run; active scaling `BLOCKED` (see `docs/milestones/M5-stage2-dvfs.md`) |
 | WCN3990 Wi-Fi / Bluetooth | wireless-bringup `bbbc5bb` | `OFFLINE` | experimental-wireless | no | firmware, `pm660_l6` sharing with DSI |
 | ADSP, Q6 audio, AW88194 | audio-bringup `0a705e2` | `OFFLINE` | experimental-audio | no | firmware, validation plan |
 | E-Ink (ED078KH4, TC358762, MAX17135) | eink-bringup `20f2041` | `OFFLINE` (K2 link driver + factory bridge table + SEPDC tools build; never run on device) | experimental-eink, eink-probe (stage-0) | no | HV disarmed until DVR is read on hardware (runbook H2/H5); GRB wire order unverified; see `docs/research/eink-k2-stack.md` |
+| Active CPUFreq/OSM DVFS | - | `BLOCKED` | experimental-dvfs-active (refuses to build) | no | OSM ownership + CPRh regulator + clock ownership unproven; `CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL` policy-forbidden |
 | Suspend / resume | - | `UNKNOWN` | - | no | autosleep is forbidden by policy |
 | GPU, camera, modem data | - | not attempted | - | no | |
 

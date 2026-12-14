@@ -1,0 +1,594 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] soc: qcom: add SDM636 OSM/CPRh read-only diagnostic driver
+
+Add CONFIG_KONTIKI2_OSM_DIAG (default n, depends on DEBUG_FS) for the
+ONYX BOOX Kon-Tiki 2 (SDM636) M5 Stage 2 hardware investigation:
+
+- platform driver for a new DT node (qcom,sdm636-osm-diag) mapping the
+  OSM block (0x179c0000), both cluster PLLs and both CPRh controllers
+  (0x179c8000 apc0/pwrcl, 0x179c4000 apc1/perfcl) from the factory DTS;
+- probe performs no MMIO reads and no writes at all: it only maps the
+  regions, parses qcom,corner-counts and the factory speedbin LUT
+  arrays (five u32 per row), and creates debugfs files.  It refuses
+  to probe without qcom,read-only and refuses any
+  qcom,active-scaling-experimental request (fail-closed);
+- every hardware read is lazy (debugfs open) and limited to a
+  whitelist justified per register in the driver header: OSM
+  VERSION/ENABLE/HW-LUT slots/DESIRED index (downstream
+  clk-cpu-osm-660 offsets, confirmed against the stock 4.4.194
+  disassembly), cluster PLL mode/L_VAL/user_ctl/status, CPRh
+  VERSION/CTL/STATUS and version-selected corner registers
+  (downstream cpr3-regulator layout).  Speed-bin efuse words are
+  read via qfprom nvmem cells, never by direct MMIO;
+- the osm* debugfs files additionally compare the hardware LUT
+  against the DT LUT row selected by the efuse speed-bin word
+  ((word >> 29) & 7, as in downstream).
+
+No clock, regulator, OPP-manager or cpufreq operations are performed;
+active frequency scaling is deliberately not implemented (see
+docs/milestones/M5-stage2-dvfs.md for the missing evidence).
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+diff -ruN a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+--- a/drivers/soc/qcom/Kconfig	2026-12-14 22:21:32.994060906 +0100
++++ b/drivers/soc/qcom/Kconfig	2026-12-14 22:22:50.372129599 +0100
+@@ -295,4 +295,18 @@
+ 	  This module provides the APIs to the client drivers that wants to send the
+ 	  PBS trigger event to the PBS RAM.
+ 
++
++config KONTIKI2_OSM_DIAG
++	bool "KontikiOS SDM636 OSM/CPRh read-only diagnostic"
++	depends on DEBUG_FS && OF
++	help
++	  Read-only debugfs diagnostic for the SDM636 OSM, cluster PLLs
++	  and CPRh controllers on ONYX BOOX Kon-Tiki 2.  Performs no
++	  register writes and no clock/regulator/OPP operations; every
++	  hardware read happens lazily when a debugfs file under
++	  /sys/kernel/debug/kontiki2-dvfs/ is opened.  The driver refuses
++	  to probe without qcom,read-only in the device tree node.
++
++	  Leave disabled for normal builds.
++
+ endmenu
+diff -ruN a/drivers/soc/qcom/kontiki2-osm-diag.c b/drivers/soc/qcom/kontiki2-osm-diag.c
+--- a/drivers/soc/qcom/kontiki2-osm-diag.c	1970-01-01 01:00:00.000000000 +0100
++++ b/drivers/soc/qcom/kontiki2-osm-diag.c	2026-12-14 22:23:27.981914523 +0100
+@@ -0,0 +1,528 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * KontikiOS SDM636 OSM/CPRh/PLL read-only diagnostic (M5 Stage 2).
++ *
++ * This driver performs NO register writes and NO clock, regulator or
++ * OPP operations.  probe() only maps the regions named in the device
++ * tree and parses the factory LUT properties carried by the DT node;
++ * it does not read a single MMIO register.  Every register read
++ * happens lazily, when a debugfs file under
++ * /sys/kernel/debug/kontiki2-dvfs/ is opened, so the boot itself is
++ * not exposed to hardware that TrustZone may have firewalled.
++ *
++ * Whitelist of hardware reads (each one is a plain read the
++ * downstream CAF clk-cpu-osm-660 / cpr3-regulator drivers also do):
++ *
++ *  OSM (per cluster, base + cluster * 0x2000, factory SDM636
++ *  "qcom,clk-cpu-osm" at 0x179c0000):
++ *   - 0x0000 VERSION_REG: read by downstream clk_osm_mb() after
++ *     every write sequence as a read-back barrier.
++ *   - 0x1004 ENABLE_REG: downstream clk_osm_enable() writes it;
++ *     the generic OSM driver reads bit 0 to test whether firmware
++ *     pre-enabled the block.  Read-only status here.
++ *   - 0x1154 + i*32 FREQ_REG / 0x1158 VOLT_REG / 0x115c OVERRIDE_REG
++ *     / 0x1164 SPARE_REG, i = 0..39: the hardware LUT slots
++ *     downstream clk_osm_setup_hw_table() programs (stock 4.4.194
++ *     disassembly confirmed: 0x1150 index base, 0x28 rows, stride
++ *     0x20, at Image file offsets 0xb69cec..0xb69dd8).
++ *   - 0x1f10 DCVS_PERF_STATE_DESIRED_REG: downstream
++ *     clk_osm_recalc_rate() reads the current index from here.
++ *
++ *  Cluster PLLs (pwrcl_pll 0x17916000, perfcl_pll 0x17816000):
++ *   - 0x00 PLL_MODE, 0x04 PLL_L_VAL, 0x0c PLL_USER_CTRL,
++ *     0x2c PLL_STATUS (bit 16 = lock): register offsets from the
++ *     downstream driver; plain status/config reads only.
++ *
++ *  CPRh controllers (apc0 0x179c8000 = pwrcl, apc1 0x179c4000 =
++ *  perfcl): offsets from downstream cpr3-regulator:
++ *   - 0x00 CPR_VERSION (selects the corner register layout),
++ *     0x04 CPR_CTL (bit 0 = closed-loop enable),
++ *     0x08 CPR_STATUS (bit 0 = busy).
++ *   - corner registers: 0x3500 + 4*corner for CPRh version
++ *     >= 0x40050000, else 0x3a00 + 4*corner (single thread 0).
++ *   If the controller clock is off the reads may return garbage;
++ *   this driver never enables a clock to make them readable.
++ *
++ *  Speed-bin efuse: read through the qfprom nvmem cells
++ *  "cpu-speedbin-word"/"cpu-speedbin-word1" (0x784130/0x784134),
++ *  never by direct MMIO.  Downstream reports
++ *  speedbin = (word >> 29) & 7 (stock disassembly: lsr #29 at the
++ *  "using pwrcl speed bin" site).
++ *
++ * The DT LUT arrays (qcom,pwrcl-speedbin*-v0 /
++ * qcom,perfcl-speedbin*-v0, five u32 per row: frequency Hz,
++ * freq_data, PLL overrides, spare/ACC level, virtual corner)
++ * are copied from the factory SDM636 DTS and are the yardstick
++ * for the hardware LUT comparison printed by the osm* files.
++ */
++#define pr_fmt(fmt) "kontiki2-osm-diag: " fmt
++
++#include <linux/debugfs.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/nvmem-consumer.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/seq_file.h>
++#include <linux/slab.h>
++#include <linux/types.h>
++
++#define OSM_CLUSTER_STRIDE	0x2000
++#define OSM_VERSION_REG		0x0000
++#define OSM_ENABLE_REG		0x1004
++#define OSM_FREQ_REG		0x1154
++#define OSM_VOLT_REG		0x1158
++#define OSM_OVERRIDE_REG	0x115c
++#define OSM_SPARE_REG		0x1164
++#define OSM_REG_SIZE		32
++#define OSM_TABLE_SIZE		40
++#define OSM_DESIRED_REG		0x1f10
++
++#define PLL_MODE_REG		0x00
++#define PLL_L_VAL_REG		0x04
++#define PLL_USER_CTRL_REG	0x0c
++#define PLL_STATUS_REG		0x2c
++#define PLL_LOCK_DET_MASK	BIT(16)
++
++#define CPR_VERSION_REG		0x00
++#define CPR_CTL_REG		0x04
++#define CPR_STATUS_REG		0x08
++#define CPRH_VERSION_4P5	0x40050000
++#define CPRH_CORNER_BASE_NEW	0x3500
++#define CPRH_CORNER_BASE_OLD	0x3a00
++
++#define XO_RATE_HZ		19200000UL
++#define OSM_INIT_RATE_HZ	300000000UL
++
++#define MAX_CLUSTERS		2
++#define MAX_BINS		8
++#define LUT_FIELDS		5
++#define NUM_FILES		(1 + 3 * MAX_CLUSTERS)
++
++struct osm_lut_row {
++	u32 freq_hz;
++	u32 freq_data;
++	u32 override_data;
++	u32 spare_data;
++	u32 virtual_corner;	/* 1-based in DT, 0-based in HW VOLT_REG */
++};
++
++struct osm_lut {
++	struct osm_lut_row rows[OSM_TABLE_SIZE];
++	int num_rows;		/* -1 when the DT property is absent */
++};
++
++struct osm_diag {
++	struct device *dev;
++	void __iomem *osm;
++	void __iomem *pll[MAX_CLUSTERS];
++	void __iomem *cprh[MAX_CLUSTERS];
++	struct osm_lut lut[MAX_CLUSTERS][MAX_BINS];
++	int corner_count[MAX_CLUSTERS];
++	struct dentry *root;
++};
++
++struct osm_diag_file {
++	struct osm_diag *drv;
++	int idx;
++};
++
++static const char * const cluster_names[MAX_CLUSTERS] = { "pwrcl", "perfcl" };
++static const char * const cprh_names[MAX_CLUSTERS] = { "cprh-apc0", "cprh-apc1" };
++static const char * const pll_names[MAX_CLUSTERS] = { "pwrcl-pll", "perfcl-pll" };
++
++static u32 osm_read(struct osm_diag *d, int cluster, u32 off)
++{
++	return readl_relaxed(d->osm + cluster * OSM_CLUSTER_STRIDE + off);
++}
++
++static int read_speedbin_word(struct device *dev, const char *cell_name,
++			      u32 *word_out)
++{
++	struct nvmem_cell *cell;
++	u8 *buf;
++	size_t len = 0;
++	int ret = 0;
++
++	cell = nvmem_cell_get(dev, cell_name);
++	if (IS_ERR(cell))
++		return PTR_ERR(cell);
++	buf = nvmem_cell_read(cell, &len);
++	if (IS_ERR(buf)) {
++		ret = PTR_ERR(buf);
++	} else {
++		if (len >= sizeof(u32))
++			*word_out = (u32)buf[0] | ((u32)buf[1] << 8) |
++				    ((u32)buf[2] << 16) | ((u32)buf[3] << 24);
++		else
++			ret = -EINVAL;
++		kfree(buf);
++	}
++	nvmem_cell_put(cell);
++	return ret;
++}
++
++static int show_efuse(struct seq_file *m, void *v)
++{
++	struct osm_diag_file *f = v;
++	struct osm_diag *d = f->drv;
++	u32 word0 = 0, word1 = 0;
++	int ret;
++
++	ret = read_speedbin_word(d->dev, "cpu-speedbin-word", &word0);
++	if (ret) {
++		seq_printf(m, "efuse cpu-speedbin-word: unavailable (%d)\n",
++			   ret);
++	} else {
++		seq_printf(m, "efuse cpu-speedbin-word: raw=0x%08x\n", word0);
++		seq_printf(m, "speedbin_candidate(word>>29&7)=%u\n",
++			   (word0 >> 29) & 7);
++	}
++
++	ret = read_speedbin_word(d->dev, "cpu-speedbin-word1", &word1);
++	if (ret) {
++		seq_printf(m, "efuse cpu-speedbin-word1: unavailable (%d)\n",
++			   ret);
++	} else {
++		seq_printf(m, "efuse cpu-speedbin-word1: raw=0x%08x\n", word1);
++		seq_printf(m, "speedbin_candidate(word1>>29&7)=%u\n",
++			   (word1 >> 29) & 7);
++	}
++	return 0;
++}
++
++static void show_hw_lut_row(struct seq_file *m, struct osm_diag *d, int c, int i)
++{
++	u32 freq_data = osm_read(d, c, OSM_FREQ_REG + i * OSM_REG_SIZE);
++	u32 volt = osm_read(d, c, OSM_VOLT_REG + i * OSM_REG_SIZE);
++	u32 override = osm_read(d, c, OSM_OVERRIDE_REG + i * OSM_REG_SIZE);
++	u32 spare = osm_read(d, c, OSM_SPARE_REG + i * OSM_REG_SIZE);
++	/* SDM660 freq_data: PLL src is bits [27:26] (0 = the 300 MHz
++	 * hmss_gpll0 init source, 1 = cluster PLL at XO * lval).  The
++	 * [31:30] src field of the generic OSM driver is zero in every
++	 * factory SDM636 row and must not be reused here.
++	 */
++	u32 src = (freq_data >> 26) & 3;
++	u32 lval = freq_data & 0xff;
++	unsigned long freq_hz = src ? XO_RATE_HZ * lval : OSM_INIT_RATE_HZ;
++
++	seq_printf(m, "hw[%2d] freq_data=0x%08x volt=0x%08x override=0x%08x spare=%u\n",
++		   i, freq_data, volt, override, spare);
++	seq_printf(m, "      src[27:26]=%u div[25:24]=%u corecount=%u lval=%u "
++		   "freq_calc_hz=%lu hi[31:28]=0x%x vc=%u olv_mv=%u\n",
++		   src, (freq_data >> 24) & 3, (freq_data >> 16) & 7, lval,
++		   freq_hz, (freq_data >> 28) & 0xf,
++		   (volt >> 16) & 0x3f, volt & 0xfff);
++}
++
++static int show_osm(struct seq_file *m, void *v)
++{
++	struct osm_diag_file *f = v;
++	struct osm_diag *d = f->drv;
++	int c = f->idx;
++	u32 version, enable, desired, word = 0, bin = 0;
++	int i, matched = 0, mismatched = 0;
++
++	version = osm_read(d, c, OSM_VERSION_REG);
++	enable = osm_read(d, c, OSM_ENABLE_REG);
++	desired = osm_read(d, c, OSM_DESIRED_REG);
++
++	seq_printf(m, "cluster%d %s (osm base + 0x%x)\n", c,
++		   cluster_names[c], c * OSM_CLUSTER_STRIDE);
++	seq_printf(m, "version=0x%08x enable_raw=0x%08x enable_bit=%u desired_index=%u\n",
++		   version, enable, enable & 1, desired);
++	if (desired < OSM_TABLE_SIZE)
++		show_hw_lut_row(m, d, c, (int)desired);
++	else
++		seq_printf(m, "desired_index out of range (>= %d)\n",
++			   OSM_TABLE_SIZE);
++
++	for (i = 0; i < OSM_TABLE_SIZE; i++)
++		show_hw_lut_row(m, d, c, i);
++
++	if (read_speedbin_word(d->dev, "cpu-speedbin-word", &word)) {
++		seq_printf(m, "dt_compare: unavailable (no speedbin efuse)\n");
++		return 0;
++	}
++	bin = (word >> 29) & 7;
++	if (bin >= MAX_BINS || d->lut[c][bin].num_rows <= 0) {
++		seq_printf(m, "dt_compare: unavailable (no DT LUT for bin %u)\n",
++			   bin);
++		return 0;
++	}
++
++	for (i = 0; i < d->lut[c][bin].num_rows; i++) {
++		struct osm_lut_row *row = &d->lut[c][bin].rows[i];
++		u32 fd = osm_read(d, c, OSM_FREQ_REG + i * OSM_REG_SIZE);
++		u32 volt = osm_read(d, c, OSM_VOLT_REG + i * OSM_REG_SIZE);
++		u32 ov = osm_read(d, c, OSM_OVERRIDE_REG + i * OSM_REG_SIZE);
++		u32 sp = osm_read(d, c, OSM_SPARE_REG + i * OSM_REG_SIZE);
++		u32 vc = (volt >> 16) & 0x3f;
++
++		if (fd == row->freq_data && ov == row->override_data &&
++		    sp == row->spare_data && vc + 1 == row->virtual_corner) {
++			matched++;
++		} else {
++			mismatched++;
++			if (mismatched <= 4)
++				seq_printf(m, "dt_compare mismatch row%d "
++					   "hw(fd=0x%08x,ov=0x%08x,sp=%u,vc=%u) "
++					   "dt(fd=0x%08x,ov=0x%08x,sp=%u,vc=%u)\n",
++					   i, fd, ov, sp, vc + 1,
++					   row->freq_data, row->override_data,
++					   row->spare_data, row->virtual_corner);
++		}
++	}
++	seq_printf(m, "dt_compare speedbin=%u rows=%d matched=%d mismatched=%d\n",
++		   bin, d->lut[c][bin].num_rows, matched, mismatched);
++	return 0;
++}
++
++static int show_pll(struct seq_file *m, void *v)
++{
++	struct osm_diag_file *f = v;
++	struct osm_diag *d = f->drv;
++	int c = f->idx;
++	void __iomem *pll = d->pll[c];
++	u32 status = readl_relaxed(pll + PLL_STATUS_REG);
++
++	seq_printf(m, "cluster%d %s pll\n", c, cluster_names[c]);
++	seq_printf(m, "mode=0x%08x l_val=0x%08x user_ctl=0x%08x status=0x%08x lock=%u\n",
++		   readl_relaxed(pll + PLL_MODE_REG),
++		   readl_relaxed(pll + PLL_L_VAL_REG),
++		   readl_relaxed(pll + PLL_USER_CTRL_REG),
++		   status, !!(status & PLL_LOCK_DET_MASK));
++	return 0;
++}
++
++static int show_cprh(struct seq_file *m, void *v)
++{
++	struct osm_diag_file *f = v;
++	struct osm_diag *d = f->drv;
++	int c = f->idx;
++	void __iomem *base = d->cprh[c];
++	u32 version, ctl, status, corner_base;
++	int i, count = d->corner_count[c];
++
++	version = readl_relaxed(base + CPR_VERSION_REG);
++	ctl = readl_relaxed(base + CPR_CTL_REG);
++	status = readl_relaxed(base + CPR_STATUS_REG);
++	corner_base = version >= CPRH_VERSION_4P5 ? CPRH_CORNER_BASE_NEW :
++						 CPRH_CORNER_BASE_OLD;
++
++	seq_printf(m, "cprh%d apc%d(%s) version=0x%08x ctl=0x%08x loop_en=%u "
++		   "status=0x%08x busy=%u corner_base=0x%x corners=%d\n",
++		   c, c, cluster_names[c], version, ctl, ctl & 1, status,
++		   status & 1, corner_base, count);
++	for (i = 0; i < count; i++) {
++		u32 raw = readl_relaxed(base + corner_base + 4 * i);
++
++		seq_printf(m, "corner[%d] raw=0x%08x init=%u floor=%u quot=%u ro_sel=%u\n",
++			   i, raw, raw & 0xff, (raw >> 8) & 0xff,
++			   (raw >> 16) & 0x1ff, (raw >> 25) & 0xf);
++	}
++	return 0;
++}
++
++#define OSM_DIAG_OPEN(showfn)						\
++	static int showfn##_open(struct inode *inode, struct file *file) \
++	{								\
++		return single_open(file, showfn, inode->i_private);	\
++	}
++
++OSM_DIAG_OPEN(show_efuse)
++OSM_DIAG_OPEN(show_osm)
++OSM_DIAG_OPEN(show_pll)
++OSM_DIAG_OPEN(show_cprh)
++
++#define OSM_DIAG_FOPS(showfn)						\
++	{								\
++		.owner = THIS_MODULE,					\
++		.open = showfn##_open,					\
++		.read = seq_read,					\
++		.llseek = seq_lseek,					\
++		.release = single_release,				\
++	}
++
++static const struct file_operations efuse_fops = OSM_DIAG_FOPS(show_efuse);
++static const struct file_operations osm_fops = OSM_DIAG_FOPS(show_osm);
++static const struct file_operations pll_fops = OSM_DIAG_FOPS(show_pll);
++static const struct file_operations cprh_fops = OSM_DIAG_FOPS(show_cprh);
++
++static void parse_dt_lut(struct osm_diag *d, struct device_node *np)
++{
++	int c, bin;
++
++	for (c = 0; c < MAX_CLUSTERS; c++) {
++		for (bin = 0; bin < MAX_BINS; bin++) {
++			struct osm_lut *lut = &d->lut[c][bin];
++			char prop[64];
++			struct property *p;
++			int len, count, rows;
++
++			lut->num_rows = -1;
++			snprintf(prop, sizeof(prop), "qcom,%s-speedbin%d-v0",
++				 cluster_names[c], bin);
++			p = of_find_property(np, prop, &len);
++			if (!p)
++				continue;
++			count = len / (int)sizeof(u32);
++			if (!len || count % LUT_FIELDS) {
++				dev_warn(d->dev, "ignoring malformed %s (%d bytes)\n",
++					 prop, len);
++				continue;
++			}
++			rows = count / LUT_FIELDS;
++			if (rows > OSM_TABLE_SIZE) {
++				dev_warn(d->dev, "ignoring oversized %s (%d rows)\n",
++					 prop, rows);
++				continue;
++			}
++			if (of_property_read_u32_array(np, prop,
++						       (u32 *)lut->rows,
++						       count)) {
++				dev_warn(d->dev, "ignoring unreadable %s\n",
++					 prop);
++				continue;
++			}
++			lut->num_rows = rows;
++		}
++	}
++}
++
++static int osm_diag_probe(struct platform_device *pdev)
++{
++	struct osm_diag_file *files;
++	struct osm_diag *d;
++	struct resource *res;
++	int c, ret;
++
++	if (!of_property_read_bool(pdev->dev.of_node, "qcom,read-only")) {
++		dev_err(&pdev->dev,
++			"refusing to probe without qcom,read-only (fail-closed)\n");
++		return -EINVAL;
++	}
++	if (of_property_read_bool(pdev->dev.of_node,
++				  "qcom,active-scaling-experimental")) {
++		dev_err(&pdev->dev,
++			"active scaling is not implemented and is refused\n");
++		return -EINVAL;
++	}
++
++	d = devm_kzalloc(&pdev->dev, sizeof(*d), GFP_KERNEL);
++	if (!d)
++		return -ENOMEM;
++	d->dev = &pdev->dev;
++
++	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "osm");
++	if (!res) {
++		dev_err(&pdev->dev, "missing osm resource\n");
++		return -ENODEV;
++	}
++	d->osm = devm_ioremap_resource(&pdev->dev, res);
++	if (IS_ERR(d->osm))
++		return PTR_ERR(d->osm);
++
++	for (c = 0; c < MAX_CLUSTERS; c++) {
++		res = platform_get_resource_byname(pdev, IORESOURCE_MEM,
++						   pll_names[c]);
++		if (!res) {
++			dev_err(&pdev->dev, "missing %s resource\n",
++				pll_names[c]);
++			return -ENODEV;
++		}
++		d->pll[c] = devm_ioremap_resource(&pdev->dev, res);
++		if (IS_ERR(d->pll[c]))
++			return PTR_ERR(d->pll[c]);
++
++		res = platform_get_resource_byname(pdev, IORESOURCE_MEM,
++						   cprh_names[c]);
++		if (!res) {
++			dev_err(&pdev->dev, "missing %s resource\n",
++				cprh_names[c]);
++			return -ENODEV;
++		}
++		d->cprh[c] = devm_ioremap_resource(&pdev->dev, res);
++		if (IS_ERR(d->cprh[c]))
++			return PTR_ERR(d->cprh[c]);
++	}
++
++	ret = of_property_read_u32_array(pdev->dev.of_node,
++					 "qcom,corner-counts",
++					 (u32 *)d->corner_count,
++					 MAX_CLUSTERS);
++	if (ret) {
++		dev_err(&pdev->dev, "missing qcom,corner-counts\n");
++		return -EINVAL;
++	}
++	for (c = 0; c < MAX_CLUSTERS; c++) {
++		if (d->corner_count[c] <= 0 || d->corner_count[c] > 40) {
++			dev_err(&pdev->dev, "bad corner count for cprh%d\n", c);
++			return -EINVAL;
++		}
++	}
++
++	parse_dt_lut(d, pdev->dev.of_node);
++	platform_set_drvdata(pdev, d);
++
++	files = devm_kzalloc(&pdev->dev, sizeof(*files) * NUM_FILES,
++			     GFP_KERNEL);
++	if (!files)
++		return -ENOMEM;
++
++	d->root = debugfs_create_dir("kontiki2-dvfs", NULL);
++	if (!d->root)
++		return -ENOMEM;
++
++	files[0].drv = d;
++	files[0].idx = 0;
++	debugfs_create_file("efuse", 0444, d->root, &files[0], &efuse_fops);
++	for (c = 0; c < MAX_CLUSTERS; c++) {
++		files[1 + c].drv = d;
++		files[1 + c].idx = c;
++		debugfs_create_file(c ? "osm-perfcl" : "osm-pwrcl", 0444,
++				    d->root, &files[1 + c], &osm_fops);
++		files[1 + MAX_CLUSTERS + c].drv = d;
++		files[1 + MAX_CLUSTERS + c].idx = c;
++		debugfs_create_file(c ? "pll-perfcl" : "pll-pwrcl", 0444,
++				    d->root, &files[1 + MAX_CLUSTERS + c],
++				    &pll_fops);
++		files[1 + 2 * MAX_CLUSTERS + c].drv = d;
++		files[1 + 2 * MAX_CLUSTERS + c].idx = c;
++		debugfs_create_file(c ? "cprh-apc1" : "cprh-apc0", 0444,
++				    d->root, &files[1 + 2 * MAX_CLUSTERS + c],
++				    &cprh_fops);
++	}
++
++	dev_info(&pdev->dev,
++		 "read-only diagnostic ready (/sys/kernel/debug/kontiki2-dvfs/); "
++		 "no register was read at probe\n");
++	return 0;
++}
++
++static void osm_diag_remove(struct platform_device *pdev)
++{
++	struct osm_diag *d = platform_get_drvdata(pdev);
++
++	debugfs_remove_recursive(d->root);
++}
++
++static const struct of_device_id osm_diag_match[] = {
++	{ .compatible = "qcom,sdm636-osm-diag" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, osm_diag_match);
++
++static struct platform_driver osm_diag_driver = {
++	.probe = osm_diag_probe,
++	.remove = osm_diag_remove,
++	.driver = {
++		.name = "kontiki2-osm-diag",
++		.of_match_table = osm_diag_match,
++	},
++};
++module_platform_driver(osm_diag_driver);
++
++MODULE_DESCRIPTION("KontikiOS SDM636 OSM/CPRh read-only diagnostic");
++MODULE_LICENSE("GPL");
+diff -ruN a/drivers/soc/qcom/Makefile b/drivers/soc/qcom/Makefile
+--- a/drivers/soc/qcom/Makefile	2026-12-14 22:21:32.994126169 +0100
++++ b/drivers/soc/qcom/Makefile	2026-12-14 22:22:50.372267290 +0100
+@@ -39,3 +39,4 @@
+ qcom_ice-objs			+= ice.o
+ obj-$(CONFIG_QCOM_INLINE_CRYPTO_ENGINE)	+= qcom_ice.o
+ obj-$(CONFIG_QCOM_PBS) +=	qcom-pbs.o
++obj-$(CONFIG_KONTIKI2_OSM_DIAG) += kontiki2-osm-diag.o

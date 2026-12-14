@@ -166,6 +166,15 @@
    ],
    "source": "GlassineOS linux fad404cd67a9 (drm/msm dsi: post_disable undoes only a successful pre_enable); eink-audit@53d8c56, renumbered from 0016",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0018-soc-qcom-add-sdm636-osm-readonly-diag.patch",
+   "sha256": "ac900ce116154052d6d52d1c804dfcaca8c077557763527f62f8ac633b3dcba7",
+   "groups": [
+    "dvfs-ro"
+   ],
+   "source": "dvfs-bringup (new; downstream clk-cpu-osm-660 + cpr3-regulator offsets, stock 4.4.194 disassembly cross-check)",
+   "evidence": "OFFLINE"
   }
  ]
 }

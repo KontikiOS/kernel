@@ -336,6 +336,20 @@ class TestNegativeControls(unittest.TestCase):
         finally:
             frag.write_text(orig)
 
+    def test_active_scaling_dt_is_rejected(self):
+        self._check('experimental-dvfs-ro',
+                    lambda t: t + '&osm_diag { qcom,active-scaling-experimental; };\n',
+                    'active-scaling')
+
+    def test_dvfs_without_read_only_is_rejected(self):
+        frag = profiles.DTS_DIR / 'frag-dvfs-ro.dtsi'
+        orig = frag.read_text()
+        try:
+            frag.write_text(orig.replace('qcom,read-only;', ''))
+            self._check('experimental-dvfs-ro', None, 'read-only')
+        finally:
+            frag.write_text(orig)
+
     def test_deep_idle_state_is_rejected(self):
         self._check('idle-safe', lambda t: t + '&CPU0 { cpu-idle-states = <&PERF_CPU_SLEEP_1>; };\n',
                     'retention')

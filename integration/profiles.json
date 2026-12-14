@@ -11,7 +11,8 @@
    "CONFIG_MMC_TEST": "raw MMC write test harness",
    "CONFIG_MMC_CRYPTO": "eMMC ICE crypto stays off",
    "CONFIG_BLK_DEV_LOOP": "no loop devices over eMMC",
-   "CONFIG_PINCTRL_MSM_TLMM_DIAG": "TLMM MMIO diagnostic is opt-in per diagnostic build, never in a profile"
+   "CONFIG_PINCTRL_MSM_TLMM_DIAG": "TLMM MMIO diagnostic is opt-in per diagnostic build, never in a profile",
+   "CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL": "active SDM636 DVFS control is BLOCKED in every profile (M5 Stage 2); the read-only diagnostic is the only DVFS code allowed, and only in dvfs-ro"
   },
   "forbid_cmdline": ["mmc_core.ro_guard", "systemd.restore_state=1"],
   "storage_requires_config": ["CONFIG_MMC_RO_GUARD=y", "CONFIG_MMC_RO_GUARD_DEFAULT=y", "CONFIG_MMC_RO_GUARD_LOCKED=y"],
@@ -169,6 +170,23 @@
    "status": "OFFLINE",
    "symbols": ["k2_link_driver"],
    "checks": ["eink_fail_closed"]
+  },
+  "dvfs-ro": {
+   "owns_nodes": ["osm-diag@179c0000"],
+   "summary": "Read-only SDM636 OSM/CPRh/PLL diagnostic (patch 0018 + frag-dvfs-ro). No driver writes, no cpufreq policies, no OPPs added: lazy debugfs register reads only, efuse via qfprom nvmem.",
+   "requires": ["peripherals"],
+   "config": ["dvfs-ro.config"],
+   "dt": ["frag-dvfs-ro"],
+   "patch_groups": ["dvfs-ro"],
+   "status": "OFFLINE",
+   "symbols": ["osm_diag_driver"],
+   "checks": ["dvfs_readonly"]
+  },
+  "dvfs-active": {
+   "summary": "Active SDM636 CPUFreq/OSM/CPRh scaling. BLOCKED: no safe implementation exists yet (see docs/milestones/M5-stage2-dvfs.md Stage C).",
+   "requires": ["peripherals"],
+   "blocked": "Active scaling is BLOCKED: OSM sequencer ownership under a mainline boot (TZ-programmed vs kernel-programmed), the missing CPRh regulator driver in Linux 6.12, and APCS/PLL clock ownership are unproven; the read-only diagnostic (dvfs-ro) must be run on hardware first. CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL is policy-forbidden in every profile.",
+   "status": "BLOCKED"
   }
  },
  "profiles": {
@@ -238,6 +256,16 @@
    "summary": "peripherals + E-Ink link (MDSS/DSI + TC358762 + MAX17135 read-only pre-flight). HV disarmed by construction; no storage. Boot-only is stage H1 and one hv=0 modeset is stage H3 in docs/research/eink-bringup-runbook.md; HV (H5) is deliberately not a profile.",
    "status": "EXPERIMENTAL",
    "features": ["eink"]
+  },
+  "experimental-dvfs-ro": {
+   "summary": "peripherals + read-only OSM/CPRh/PLL diagnostic. No active scaling, no cpufreq policies, no storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["dvfs-ro"]
+  },
+  "experimental-dvfs-active": {
+   "summary": "Placeholder: active DVFS is BLOCKED until the dvfs-ro hardware readback decides the ownership question.",
+   "status": "BLOCKED",
+   "features": ["dvfs-active"]
   }
  }
 }

@@ -95,3 +95,10 @@ Each `experimental-*` profile is run the same way on its own, **without eMMC**, 
 * `experimental-eink`: **not** a boot-and-check profile. Follow the staged runbook in
   `docs/research/eink-bringup-runbook.md` (H0e, H1, H3, then gated H5); HV stays disarmed
   until the reviewed H5 DT change. Never add it to `integrated`.
+* `experimental-dvfs-ro`: read-only OSM/CPRh/PLL diagnostic. Run `tools/boot/dvfs-diag.sh` on device
+  (or the debugfs files under `/sys/kernel/debug/kontiki2-dvfs/` in the order efuse → osm-pwrcl →
+  osm-perfcl → pll-* → cprh-*) and record the full output. Expected: efuse speed-bin candidate 3,
+  OSM `dt_compare mismatched=0`, PLL lock bits set, CPRh `loop_en=1` with stable corners, cpufreq
+  directory still empty. Stop at the first hang/garbage/external abort, power-cycle to stock
+  Android, and do not retry blindly. Nothing in this profile may write OSM/CPRh/PLL registers.
+  See the staged runbook in `docs/milestones/M5-stage2-dvfs.md` (Stage D).

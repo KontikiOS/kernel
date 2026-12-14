@@ -22,6 +22,8 @@ without the Debian prerequisites impossible.
 | `eink-probe` | peripherals + stage-0 E-Ink bus diagnostic (I2C8 + bridge/PMIC nodes only) | `EXPERIMENTAL` | no panel, no rails, no GPIO driven; runbook stage H0e before `experimental-eink` |
 | `charging-monitor` | peripherals + battery + monitor-only SMB2 | `EXPERIMENTAL` | the only profile that may build `CHARGER_QCOM_SMB2`; active control compiled out everywhere |
 | `idle-safe` | peripherals + battery + retention-only cpuidle + RTC | `EXPERIMENTAL` | no suspend, no deep idle states, no wakeup-source |
+| `experimental-dvfs-ro` | peripherals + read-only OSM/CPRh/PLL diagnostic | `EXPERIMENTAL` | lazy debugfs reads only; no cpufreq policies, no writes, no storage |
+| `experimental-dvfs-active` | - | `BLOCKED` | refuses to build: OSM ownership/CPRh/clocks unproven (M5 Stage 2) |
 
 Experimental profiles extend `peripherals`, not `integrated`: they carry no eMMC, so an
 unproven driver can never share an image with storage. Experimental drivers are
@@ -56,3 +58,17 @@ allows (no driver change was made for staging):
 `eink` feature's `allow_forbid_config` (`profiles.py` +
 `checks.config_checks`); `CONFIG_FB` stays forbidden even there.
 Neither E-Ink profile is in `integrated` or carries storage.
+
+## DVFS profiles
+
+`experimental-dvfs-ro` is the sole profile allowed to build
+`CONFIG_KONTIKI2_OSM_DIAG` (patch 0018, feature `dvfs-ro`), paired with
+`frag-dvfs-ro.dtsi` carrying `qcom,read-only`. The driver performs no
+register writes and reads hardware only lazily from debugfs; kbuild
+enforces the pairing in `profiles.py`/`checks.py` (`dvfs_readonly`
+check, plus config scoping mirroring the SMB2 rules) and rejects any
+`qcom,active-scaling-experimental` DT property or CPU
+`operating-points-v2`. Active scaling is not implemented: the
+`dvfs-active` feature/profile is `BLOCKED` and
+`CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL` is policy-forbidden in every
+profile. See [M5 Stage 2](../milestones/M5-stage2-dvfs.md).

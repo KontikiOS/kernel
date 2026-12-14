@@ -155,6 +155,26 @@
    "evidence": "OFFLINE",
    "merge_commit": null,
    "integration": "ported in kernel-integration-next (profile idle-safe)"
+  },
+  {
+   "component": "dvfs-bringup",
+   "branch": "dvfs-bringup",
+   "head": null,
+   "expected_head": null,
+   "base": "kernel-integration-next@6343e1f81bb2ec0851ff53fee80ffc31a06f3c59",
+   "delivers": [
+    "M5 Stage 2 OSM/CPRh research (docs/milestones/M5-stage2-dvfs.md)",
+    "read-only OSM/CPRh/PLL diagnostic (patch 0015, group dvfs-ro)",
+    "dvfs-ro.config + frag-dvfs-ro.dtsi + dvfs-diag.sh",
+    "experimental-dvfs-ro profile (OFFLINE)"
+   ],
+   "not_delivered": [
+    "active CPUFreq/OSM scaling (BLOCKED: experimental-dvfs-active refuses to build; CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL policy-forbidden)",
+    "CPRh regulator driver, CPU OPPs and thermal cooling maps (blocked on the same evidence)"
+   ],
+   "evidence": "OFFLINE",
+   "merge_commit": null,
+   "integration": "new on kernel-integration-next@6343e1f (worktree kernel-dvfs-bringup; not merged)"
   }
  ]
 }
