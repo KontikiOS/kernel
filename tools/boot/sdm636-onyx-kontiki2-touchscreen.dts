@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// FocalTech FT5436 touchscreen for ONYX BOOX Kon-Tiki 2, on top of the
+// offline review DT. Stock: focaltech@08 on i2c@c178000 (BLSP I2C4),
+// focaltech,chip_type = <0x54360402>, display-coords 1872x1404
+// (0x750 x 0x57c), vdd = pm660_l11 (1.8 V), vcc = pm660l_l3 (3.0 V),
+// IRQ = TLMM 67 active-low, RST = TLMM 66 active-low (stock flags 1),
+// VCC switch = TLMM 61, VDD switch = TLMM 62 (both active-high).
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include "sdm636-onyx-kontiki2-review.dts"
+
+/ {
+	/*
+	 * Touch rails. Unlike upstream sdm630-sony-xperia-nile, where the
+	 * touchscreen is fed straight from the RPM regulators, Kon-Tiki 2
+	 * gates both rails through TLMM switches (stock
+	 * onyx-tp,vcc-ctrl-gpio / onyx-tp,vdd-ctrl-gpio). Model each rail
+	 * as a GPIO-fixed regulator on its RPM parent so the edt-ft5x06
+	 * vcc/iovcc supplies resolve to the physical switches. No hog,
+	 * no always-on/boot-on: only the touchscreen consumer enables them.
+	 */
+	ts_vcc: regulator-touch-vcc {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vcc";
+		regulator-min-microvolt = <3000000>;
+		regulator-max-microvolt = <3000000>;
+		vin-supply = <&vreg_l3b_3p0>;
+		gpio = <&tlmm 61 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+
+	ts_vdd: regulator-touch-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vdd";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&vreg_l11a_1p8>;
+		gpio = <&tlmm 62 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+};
+
+&rpm_requests {
+	regulators-0 {
+		/* Stock pm660l_l3: 1.7-3.6 V, used at 3.0 V for touch VCC. */
+		vreg_l3b_3p0: l3 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+	};
+
+	regulators-1 {
+		/* Stock pm660_l11: 1.8-1.95 V, touch VDD reference. */
+		vreg_l11a_1p8: l11 {
+			regulator-min-microvolt = <1780000>;
+			regulator-max-microvolt = <1950000>;
+			regulator-enable-ramp-delay = <250>;
+		};
+	};
+};
+
+&tlmm {
+	/* Stock <8 4> reservation (see M4-gpio); review DT reserves all. */
+	gpio-reserved-ranges = <8 4>;
+
+	ts_default: ts-default-state {
+		pins = "gpio61", "gpio62", "gpio66", "gpio67";
+		function = "gpio";
+		drive-strength = <4>;
+		bias-pull-up;
+	};
+};
+
+&blsp_i2c4 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	touchscreen@08 {
+		/*
+		 * FT5436, NOT ft5426: stock chip_type 0x54360402 and
+		 * onyx_ft5436_fw_check name this SKU. The patch adds the
+		 * compatible (10 points, GENERIC_FT report format).
+		 * Coordinates are stock display-coords (0x750 x 0x57c =
+		 * 1872x1404); edt-ft5x06 scales by 64 unless
+		 * touchscreen-size-* overrides, so size = 1872/1404.
+		 * Axis orientation vs panel is UNKNOWN until a device
+		 * test; no inverted/swapped flags are set here.
+		 */
+		compatible = "focaltech,ft5436";
+		reg = <0x08>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <67 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 66 GPIO_ACTIVE_LOW>;
+
+		vcc-supply = <&ts_vcc>;
+		iovcc-supply = <&ts_vdd>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_default>;
+
+		touchscreen-size-x = <1872>;
+		touchscreen-size-y = <1404>;
+	};
+};

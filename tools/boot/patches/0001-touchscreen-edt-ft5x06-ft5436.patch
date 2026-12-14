@@ -1,0 +1,54 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] Input: edt-ft5x06: add FocalTech FT5436 support (10 points)
+
+The ONYX BOOX Kon-Tiki 2 stock DT (focaltech,fts @ 0x08,
+focaltech,chip_type = <0x54360402>) and the stock fts_ts driver
+(Focaltech V3.2, onyx_ft5436_fw_check) identify an FT5436.
+Its working-mode touch report is the FT5x06 standard format the
+stock handler parses: register 0x00 read of 3 + 6*max_points bytes,
+byte 2 low nibble = point count, each 6-byte point at offset 3:
+event in bits 7:6 of byte 0, X = ((byte0 & 0x0f) << 8) | byte1,
+id = (byte2 >> 4) & 0x0f, Y = ((byte2 & 0x0f) << 8) | byte3,
+pressure = byte4 >> 4, touch-major = byte5 >> 4. That is exactly
+the GENERIC_FT layout edt_ft5x06 already parses. Touchscreen
+report rate is programmed by writing 0x55 0xaa to register 0x00
+(i.e. the FT5x06 'standard mode' entry) before reading reports;
+edt_ft5x06 requires no such write, so none is added. The stock
+driver's default slots are 10, so .max_support_points = 10.
+
+This adds "focaltech,ft5436" (OF + I2C, mirroring ft5426/ft6236)
+using the existing edt_ft5506_data point count. It does NOT alias
+FT5436 to "focaltech,ft5426": the stock chip_type and firmware
+check name the FT5436 explicitly.
+
+Mainline status: local bring-up patch, not submitted upstream.
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -1501,6 +1501,8 @@ static const struct i2c_device_id edt_ft5x06_ts_id[] = {
+ 	{ .name = "edt-ft5506", .driver_data = (long)&edt_ft5506_data },
+ 	{ .name = "ev-ft5726", .driver_data = (long)&edt_ft5506_data },
+ 	{ .name = "ft5452", .driver_data = (long)&edt_ft5452_data },
++	/* Kon-Tiki 2 FT5436 (stock chip_type 0x54360402); see patch header. */
++	{ .name = "ft5436", .driver_data = (long)&edt_ft5506_data },
+ 	/* Note no edt- prefix for compatibility with the ft6236.c driver */
+ 	{ .name = "ft6236", .driver_data = (long)&edt_ft6236_data },
+ 	{ .name = "ft8201", .driver_data = (long)&edt_ft8201_data },
+@@ -1519,6 +1521,7 @@ static const struct of_device_id edt_ft5x06_of_match[] = {
+ 	{ .compatible = "edt,edt-ft5506", .data = &edt_ft5506_data },
+ 	{ .compatible = "evervision,ev-ft5726", .data = &edt_ft5506_data },
+ 	{ .compatible = "focaltech,ft5426", .data = &edt_ft5506_data },
++	{ .compatible = "focaltech,ft5436", .data = &edt_ft5506_data },
+ 	{ .compatible = "focaltech,ft5452", .data = &edt_ft5452_data },
+ 	/* Note focaltech vendor prefix for compatibility with ft6236.c */
+ 	{ .compatible = "focaltech,ft6236", .data = &edt_ft6236_data },
+--- a/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
+@@ -40,6 +40,7 @@ properties:
+       - edt,edt-ft5506
+       - evervision,ev-ft5726
+       - focaltech,ft5426
++      - focaltech,ft5436
+       - focaltech,ft5452
+       - focaltech,ft6236
+       - focaltech,ft8201
