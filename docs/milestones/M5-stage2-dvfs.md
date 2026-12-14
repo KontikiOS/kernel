@@ -358,7 +358,7 @@ caused it (M2-handoff rule).
 - Runtime inheritance: Stage 1 (`M5-cpufreq-thermal.md`) `VERIFIED_DEVICE`
   facts — `qcom-rpmpd` healthy with `CONFIG_PM_OPP`, 11 live thermal
   zones, PM660 VADC live, no cpufreq policies, `0x179c0000` unclaimed.
-- New code: patch `0015-soc-qcom-add-sdm636-osm-readonly-diag.patch`
+- New code: patch `0018-soc-qcom-add-sdm636-osm-readonly-diag.patch`
   (group `dvfs-ro`), `tools/boot/dvfs-ro.config`,
   `tools/boot/dts/frag-dvfs-ro.dtsi`, `tools/boot/dvfs-diag.sh`,
   `tools/boot/test_dvfs.py`; kbuild wiring in `integration/profiles.json`,

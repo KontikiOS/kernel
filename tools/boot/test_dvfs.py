@@ -23,7 +23,7 @@ sys.path.insert(0, str(REPO / "tools" / "kbuild"))
 import profiles  # noqa: E402
 
 FRAG = (BOOT_DIR / "dts" / "frag-dvfs-ro.dtsi").read_text()
-PATCH = (BOOT_DIR / "patches" / "0015-soc-qcom-add-sdm636-osm-readonly-diag.patch").read_text()
+PATCH = (BOOT_DIR / "patches" / "0018-soc-qcom-add-sdm636-osm-readonly-diag.patch").read_text()
 DOC = json.loads((REPO / "integration" / "profiles.json").read_text())
 
 XO_HZ = 19_200_000
