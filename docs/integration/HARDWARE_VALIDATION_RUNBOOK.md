@@ -44,7 +44,7 @@ Do not retry a failed image: isolate one change first.
 | 4 | `echo 0 > /sys/module/mmc_core/parameters/ro_guard`; `blockdev --setrw /dev/mmcblk1` | both rejected | **stop; guard weakened** |
 | 5 | Mount nothing read-write. If a filesystem check is wanted: `mount -t ext4 -o ro,noload /dev/mmcblk1p10 /mnt` | mounts `ro,norecovery` | |
 | 6 | `/sys/class/backlight/{warm,white}/{brightness,actual_brightness}` right after boot | `0` / `0` | frontlight auto-on |
-| 7 | `i2cget`/regmap: `/sys/kernel/debug/regmap/0-0038/registers`: `REG_I_A (0x05)`, `REG_I_B (0x06)` | `0x0a`, `0x0a` (12.5 mA); `REG_FAULT 0x00`; `REG_CTRL`/`BRT_*` = 0 | current limit not applied |
+| 7 | `i2cget`/regmap: `/sys/kernel/debug/regmap/0-0038/registers`: `REG_I_A (0x05)`, `REG_I_B (0x06)` | `0x0a`, `0x0a` (12.5 mA); `REG_FAULT 0x00`; `REG_CTRL` = `0x06` (bank A 0x04 + bank B 0x02 enable bits, set by `lm3630a_chip_init` for both DT `led@` children; brightness is still 0); `BRT_A/B` = 0 | current limit not applied |
 | 8 | `cat /sys/kernel/debug/regulator/regulator_summary \| grep -E 'onyx-vsys\|l3\|l11\|l5\|l6\|l9\|l19\|s5'` | `onyx-vsys` enabled with 1 user (LM3630A); the others absent or `use 0` | unverified rail enabled |
 | 9 | Write `16` then `0` to `warm`, then `white` (**one at a time, observe**) | independent, warm = amber, white = cold; `REG_I_*` stay `0x0a`; `REG_FAULT` 0 | |
 | 10 | `evtest` on the three input nodes | Power -> `KEY_POWER`, bottom bezel -> `KEY_BACK`, cover -> `SW_LID` 1/0 (GPIO 105 raw 1 = open) | |

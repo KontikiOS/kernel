@@ -91,6 +91,13 @@
    "status": "OFFLINE",
    "symbols": ["edt_ft5x06_ts_driver"]
   },
+  "touchscreen-diag": {
+   "summary": "FT5436 diagnostic: on identify failure log rail/reset state and retry 0xA3 with alternative reset timings (reset GPIO only, no bus writes).",
+   "requires": ["touchscreen"],
+   "dt": ["frag-touchscreen-diag"],
+   "patch_groups": ["touchscreen-diag"],
+   "status": "OFFLINE"
+  },
   "battery": {
    "owns_nodes": ["battery@4000"],
    "summary": "Monitor-only PM660 fuel gauge + RRADC. The SMB2 charger driver is built only by the charging-monitor feature, in monitor-only mode.",
@@ -221,6 +228,11 @@
    "summary": "peripherals + FT5436 touchscreen. No storage.",
    "status": "EXPERIMENTAL",
    "features": ["touchscreen"]
+  },
+  "diag-touchscreen": {
+   "summary": "experimental-touchscreen + reset-timing diagnostic. No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["touchscreen-diag"]
   },
   "experimental-battery": {
    "summary": "peripherals + monitor-only fuel gauge/RRADC. No charger driver, no storage.",

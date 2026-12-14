@@ -175,6 +175,24 @@
    ],
    "source": "dvfs-bringup (new; downstream clk-cpu-osm-660 + cpr3-regulator offsets, stock 4.4.194 disassembly cross-check)",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0019-touchscreen-ft5436-chipid-stock.patch",
+   "sha256": "174dd7140080cb138d0628e45583512d2aab9da57d59592d02535ccb799cccbf",
+   "groups": [
+    "touchscreen"
+   ],
+   "source": "kernel-ts-qa qa/ft5436-enxio@f783950 (stock chip-id regs 0xA3/0x9F, table, no 0x55AA write); renumbered from 0015. Does NOT fix the ENXIO",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0020-touchscreen-ft5436-diag.patch",
+   "sha256": "430f69e6799f1bbb05a2a71fce2124b0b4d857756eb0639c1014d06a8b873ede",
+   "groups": [
+    "touchscreen-diag"
+   ],
+   "source": "kernel-ts-qa qa/ft5436-enxio@f51360f (read-only diagnostic, opt-in by DT property kontiki,ft5436-diag); renumbered from 0016",
+   "evidence": "OFFLINE"
   }
  ]
 }

@@ -1,0 +1,102 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] touchscreen: edt-ft5x06: FT5436 chip-id registers and table as in stock
+
+Stock fts_wait_tp_to_valid reads 0xA3 then 0x9F (not 0xA4) and matches the
+table {0x56,0x82}/{0x58,0x22}/{0x54,0x22}; the normal path reads the firmware
+version (0xA6) and never sends {0x55,0xAA} (that is the invalid-firmware
+boot-id query). Removes the config write from the identify path.
+
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:57:05.877831635 +0100
++++ b/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:57:17.625823752 +0100
+@@ -873,9 +873,9 @@
+  * firmware NAKs. All other controllers keep the upstream identify path.
+  */
+ #define FT5436_REG_CHIP_ID_LO		0xA3
+-#define FT5436_REG_CHIP_ID_HI		0xA4
++#define FT5436_REG_CHIP_ID_HI		0x9F
+ #define FT5436_REG_MODE			0x00
+-#define FT5436_REG_FW_VER		0x90
++#define FT5436_REG_FW_VER		0xA6
+ #define FT5436_PROBE_TRIES		5
+ #define FT5436_PROBE_DELAY_MS		200
+ 
+@@ -896,22 +896,22 @@
+ 				    u8 id_lo, u8 id_hi, u32 *type_flags)
+ {
+ 	/*
+-	 * fts_get_chip_types() table (stock probe builds it on the stack):
+-	 * {0x56,0xA2, flags 0x82}, {0x58,0x22, flags 0x22},
+-	 * {0x54,0x22, flags 0x22|0x2C}. Only the firmware-word bit 10 and
+-	 * HID bit 11 are used by probe, so keep the full flags word.
++	 * Stock fts_get_chip_types(): first register read is 0xA3 (the
++	 * "high" id, here id_lo), second is 0x9F (not 0xA4). With valid
++	 * firmware only the first id pair of each entry matches:
++	 * {0x56,0x82 flags 0x87}, {0x58,0x22 flags 0x1}, {0x54,0x22 flags 0x2}.
++	 * FT5436 is the 0x54/0x22 entry; none sets the HID bit 11.
+ 	 */
+ 	static const struct {
+ 		u8 id_lo;
+ 		u8 id_hi;
+ 		u32 flags;
+ 	} types[] = {
+-		{ 0x56, 0xa2, 0x82 },
+-		{ 0x58, 0x22, 0x22 },
+-		{ 0x54, 0x22, 0x22 },
++		{ 0x56, 0x82, 0x87 },
++		{ 0x58, 0x22, 0x01 },
++		{ 0x54, 0x22, 0x02 },
+ 	};
+ 	int i;
+-
+ 	for (i = 0; i < ARRAY_SIZE(types); i++) {
+ 		if (types[i].id_lo == id_lo && types[i].id_hi == id_hi) {
+ 			*type_flags = types[i].flags;
+@@ -922,7 +922,6 @@
+ 		"ft5436: unknown chip id 0x%02x/0x%02x\n", id_lo, id_hi);
+ 	return -ENODEV;
+ }
+-
+ static int edt_ft5436_hid2std(struct edt_ft5x06_ts_data *tsdata)
+ {
+ 	static const u8 cmd[3] = { 0xEB, 0xA5, 0x09 };
+@@ -1006,33 +1005,21 @@
+ 	}
+ 
+ 	/*
+-	 * Step 4: enter standard mode. Stock writes {0x55,0xAA} to
+-	 * register 0x00 and reads back register 0x90.
++	 * Step 4: stock reads the firmware version (register 0xA6) and does
++	 * not write anything on this path; {0x55,0xAA} is only the boot-id
++	 * query for invalid firmware and is never sent here.
+ 	 */
+-	error = regmap_bulk_write(tsdata->regmap, FT5436_REG_MODE,
+-				  (u8[]){ 0x55, 0xAA }, 2);
+-	if (error) {
+-		dev_err(dev, "ft5436: std-mode pair write failed: %d\n",
+-			error);
+-		return error;
+-	}
+-	msleep(12);
+-	error = regmap_bulk_read(tsdata->regmap, FT5436_REG_FW_VER, fw, 2);
++	error = regmap_bulk_read(tsdata->regmap, FT5436_REG_FW_VER, fw, 1);
+ 	if (error) {
+ 		dev_err(dev, "ft5436: read fw ver 0x%02x: %d\n",
+ 			FT5436_REG_FW_VER, error);
+ 		return error;
+ 	}
+-	dev_info(dev, "ft5436: fw ver 0x%02x/0x%02x\n", fw[0], fw[1]);
+-	if (!fw[0] && !fw[1]) {
+-		dev_err(dev, "ft5436: fw ver readback is zero\n");
+-		return -ENODEV;
+-	}
+-
++	dev_info(dev, "ft5436: fw ver 0x%02x\n", fw[0]);
+ 	tsdata->version = GENERIC_FT;
+ 	snprintf(tsdata->name, EDT_NAME_LEN, "ft5436 (%02x%02x)",
+ 		 id_lo, id_hi);
+-	snprintf(tsdata->fw_version, EDT_NAME_LEN, "%02x%02x", fw[0], fw[1]);
++	snprintf(tsdata->fw_version, EDT_NAME_LEN, "%02x", fw[0]);
+ 	dev_info(dev, "ft5436: identified %s rev %s (GENERIC_FT)\n",
+ 		 tsdata->name, tsdata->fw_version);
+ 	return 0;

@@ -7,6 +7,15 @@
 // the stock value and is not used. Enabled once, here.
 #ifndef KONTIKI2_BUS_BLSP_I2C4_DTSI
 #define KONTIKI2_BUS_BLSP_I2C4_DTSI
+/*
+ * Stock i2c_4_active: 12 mA + internal pull-up (hw-discovery stock DTS).
+ * The SoC default is 2 mA / bias-disable, which relies on external pull-ups.
+ */
+&i2c4_default {
+	/delete-property/ bias-disable;
+	drive-strength = <12>;
+	bias-pull-up;
+};
 &blsp_i2c4 {
 	status = "okay";
 	clock-frequency = <100000>;

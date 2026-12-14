@@ -1,0 +1,178 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] touchscreen: edt-ft5x06: FT5436 read-only power/reset/QUP state diagnostic
+
+Opt-in via DT property kontiki,ft5436-diag. Timestamped snapshots of TLMM
+61/62/66/67 (raw), ts_vcc/ts_vdd and parent l3/l11 regulator state at every
+probe stage and reset edge, plus QUP I2C status registers after a NACK
+(runtime-PM resumed first). Regulator values are software state, not
+measurements. No bus writes, no delay sweeps.
+
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:57:17.744823671 +0100
++++ b/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:58:04.486990327 +0100
+@@ -24,7 +24,10 @@
+ #include <linux/input/touchscreen.h>
+ #include <linux/irq.h>
+ #include <linux/kernel.h>
++#include <linux/io.h>
+ #include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
+ #include <linux/property.h>
+ #include <linux/ratelimit.h>
+ #include <linux/regmap.h>
+@@ -113,6 +116,8 @@
+ 	u16 num_y;
+ 	struct regulator *vcc;
+ 	struct regulator *iovcc;
++	struct regulator *dg_l3, *dg_l11;	/* diag only: parent rails */
++	bool diag;
+ 
+ 	struct gpio_desc *reset_gpio;
+ 	struct gpio_desc *wake_gpio;
+@@ -879,16 +884,80 @@
+ #define FT5436_PROBE_TRIES		5
+ #define FT5436_PROBE_DELAY_MS		200
+ 
++/*
++ * Kon-Tiki 2 diagnostic ("kontiki,ft5436-diag" in DT, read-only): timestamped
++ * snapshots of the reset/switch/IRQ pins, the child (ts_vcc/ts_vdd) and parent
++ * (l3/l11) regulator framework state and, after a failed read, the QUP I2C
++ * status registers. Regulator values are what the framework/RPM driver
++ * believes (software), never a measurement. Only reads; no bus writes.
++ */
++#define FT5436_DG_GPIO_BASE	512	/* TLMM chip base observed on device (reset = 578 = 512 + 66) */
++#define FT5436_DG_QUP_SIZE	0x600
++
++static int edt_ft5436_dg_pin(int tlmm)
++{
++	struct gpio_desc *d = gpio_to_desc(FT5436_DG_GPIO_BASE + tlmm);
++
++	return d ? gpiod_get_raw_value_cansleep(d) : -ENODEV;
++}
++
++static void edt_ft5436_dg(struct edt_ft5x06_ts_data *t, const char *stage)
++{
++	if (!t->diag)
++		return;
++	dev_info(&t->client->dev,
++		 "ft5436-diag %-14s t=%lluus rst66=%d irq67=%d sw61=%d sw62=%d | ts_vcc %d/%dmV ts_vdd %d/%dmV | l3 %d/%dmV l11 %d/%dmV\n",
++		 stage, div_u64(ktime_get_boottime_ns(), 1000),
++		 edt_ft5436_dg_pin(66), edt_ft5436_dg_pin(67),
++		 edt_ft5436_dg_pin(61), edt_ft5436_dg_pin(62),
++		 t->vcc ? regulator_is_enabled(t->vcc) : -1,
++		 t->vcc ? regulator_get_voltage(t->vcc) / 1000 : -1,
++		 t->iovcc ? regulator_is_enabled(t->iovcc) : -1,
++		 t->iovcc ? regulator_get_voltage(t->iovcc) / 1000 : -1,
++		 t->dg_l3 ? regulator_is_enabled(t->dg_l3) : -1,
++		 t->dg_l3 ? regulator_get_voltage(t->dg_l3) / 1000 : -1,
++		 t->dg_l11 ? regulator_is_enabled(t->dg_l11) : -1,
++		 t->dg_l11 ? regulator_get_voltage(t->dg_l11) / 1000 : -1);
++}
++
++static void edt_ft5436_dg_qup(struct edt_ft5x06_ts_data *t, const char *stage)
++{
++	struct device *p = t->client->adapter->dev.parent;
++	struct resource *res;
++	void __iomem *b;
++
++	if (!t->diag || !p || !dev_is_platform(p))
++		return;
++	res = platform_get_resource(to_platform_device(p), IORESOURCE_MEM, 0);
++	if (!res || pm_runtime_resume_and_get(p) < 0)	/* clocks must be on before MMIO */
++		return;
++	b = ioremap(res->start, FT5436_DG_QUP_SIZE);
++	if (b) {
++		dev_info(&t->client->dev,
++			 "ft5436-diag qup %-8s cfg %08x state %08x io %08x oper %08x err %08x erren %08x clk %08x i2cstat %08x\n",
++			 stage, readl(b + 0x000), readl(b + 0x004), readl(b + 0x008),
++			 readl(b + 0x018), readl(b + 0x01c), readl(b + 0x020),
++			 readl(b + 0x400), readl(b + 0x404));
++		iounmap(b);
++	}
++	pm_runtime_mark_last_busy(p);
++	pm_runtime_put_autosuspend(p);
++}
++
+ static int edt_ft5436_reset(struct edt_ft5x06_ts_data *tsdata)
+ {
+ 	if (!tsdata->reset_gpio)
+ 		return 0;
+ 
+ 	/* fts_reset_proc(): raw 0, 1 ms, raw 1, then msleep(200) by caller. */
++	edt_ft5436_dg(tsdata, "rst-pre");
+ 	gpiod_direction_output_raw(tsdata->reset_gpio, 0);
++	edt_ft5436_dg(tsdata, "rst-low");
+ 	msleep(1);
+ 	gpiod_direction_output_raw(tsdata->reset_gpio, 1);
++	edt_ft5436_dg(tsdata, "rst-high");
+ 	msleep(FT5436_PROBE_DELAY_MS);
++	edt_ft5436_dg(tsdata, "rst-high+200");
+ 	return 0;
+ }
+ 
+@@ -965,6 +1034,9 @@
+ 		if (error) {
+ 			dev_warn(dev, "ft5436: read 0x%02x try %d: %d\n",
+ 				 FT5436_REG_CHIP_ID_LO, tries, error);
++			edt_ft5436_dg(tsdata, "read-fail");
++			if (tries == 0 || tries == FT5436_PROBE_TRIES - 1)
++				edt_ft5436_dg_qup(tsdata, "after-nack");
+ 			msleep(FT5436_PROBE_DELAY_MS);
+ 			continue;
+ 		}
+@@ -993,6 +1065,7 @@
+ 	if (error || !id_lo || !id_hi) {
+ 		dev_err(dev, "ft5436: chip not valid after %d tries: %d\n",
+ 			FT5436_PROBE_TRIES, error ? error : -ENODEV);
++		edt_ft5436_dg(tsdata, "final-fail");
+ 		return error ? error : -ENODEV;
+ 	}
+ 	dev_info(dev, "ft5436: chip type flags 0x%x\n", type_flags);
+@@ -1353,6 +1426,15 @@
+ 	}
+ 
+ 	tsdata->max_support_points = chip_data->max_support_points;
++	tsdata->diag = device_property_read_bool(&client->dev, "kontiki,ft5436-diag");
++	if (tsdata->diag) {
++		tsdata->dg_l3 = devm_regulator_get_optional(&client->dev, "dgl3");
++		if (IS_ERR(tsdata->dg_l3))
++			tsdata->dg_l3 = NULL;
++		tsdata->dg_l11 = devm_regulator_get_optional(&client->dev, "dgl11");
++		if (IS_ERR(tsdata->dg_l11))
++			tsdata->dg_l11 = NULL;
++	}
+ 
+ 	tsdata->vcc = devm_regulator_get(&client->dev, "vcc");
+ 	if (IS_ERR(tsdata->vcc))
+@@ -1368,12 +1450,14 @@
+ 		return error;
+ 	}
+ 
++	edt_ft5436_dg(tsdata, "pre-iovcc");
+ 	error = regulator_enable(tsdata->iovcc);
+ 	if (error < 0) {
+ 		dev_err(&client->dev, "failed to enable iovcc: %d\n", error);
+ 		return error;
+ 	}
+ 
++	edt_ft5436_dg(tsdata, "post-iovcc");
+ 	/* Delay enabling VCC for > 10us (T_ivd) after IOVCC */
+ 	usleep_range(10, 100);
+ 
+@@ -1384,6 +1468,7 @@
+ 		return error;
+ 	}
+ 
++	edt_ft5436_dg(tsdata, "post-vcc");
+ 	error = devm_add_action_or_reset(&client->dev,
+ 					 edt_ft5x06_disable_regulators,
+ 					 tsdata);
+@@ -1446,6 +1531,7 @@
+ 			 desc_to_gpio(tsdata->reset_gpio));
+ 	else
+ 		dev_info(&client->dev, "no reset gpio\n");
++	edt_ft5436_dg(tsdata, "reset-acquired");
+ 	dev_info(&client->dev, "probe stage: regulators enabled, addr 0x%02x\n",
+ 		 client->addr);
+ 
