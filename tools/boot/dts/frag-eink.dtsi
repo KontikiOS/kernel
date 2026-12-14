@@ -4,9 +4,10 @@
 // ED078KH4 E-Ink display stack (EXPERIMENTAL, OFFLINE: never run on hardware).
 // Stock wiring from the factory boot DTB (hw-discovery/docs/display/GPIO_MAP.md):
 // TC358762 @ I2C8 0x0b (osc 55, mode0 43, reset 42 active-low, vddc-en 45),
-// MAX17135 @ I2C8 0x48 (pwr-good 52), vdd1v8 = pm660_l11, PMIC vdd = pm660l_l8
-// 3.0 V, vddio = 3.3 V switch on TLMM 35 fed by onyx-vsys (TLMM 40, shared
-// with the LM3630A frontlight). DSI0 vdda = pm660_l6 (shared with WCN3990).
+// MAX17135 @ I2C8 0x48 (pwr-good 52, wakeup 93, VCOM_CTRL 106), vdd1v8 = pm660_l11,
+// PMIC vdd = pm660l_l8 3.0 V, vddio = 3.3 V switch on TLMM 35 fed by onyx-vsys
+// (TLMM 40, shared with the LM3630A frontlight). DSI0 vdda = pm660_l6 (shared
+// with WCN3990).
 //
 // Fail-closed by construction:
 //   - no onyx,expected-vcom-dvr property: the panel driver can never arm the
@@ -33,7 +34,8 @@
 };
 &tlmm {
 	eink_default: eink-default-state {
-		pins = "gpio35", "gpio42", "gpio43", "gpio45", "gpio52", "gpio55";
+		pins = "gpio35", "gpio42", "gpio43", "gpio45", "gpio52", "gpio55",
+			"gpio93", "gpio106";
 		function = "gpio";
 		drive-strength = <4>;
 		bias-disable;
@@ -49,7 +51,6 @@
 	#address-cells = <1>;
 	#size-cells = <0>;
 
-	vdd-supply = <&vreg_l1b_0p925>;
 	vdda-supply = <&vreg_l6a_1p3>;
 	status = "okay";
 
@@ -68,6 +69,8 @@
 		reset-gpios = <&tlmm 42 GPIO_ACTIVE_LOW>;
 		vddc-gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
 		pmic-pwrgood-gpios = <&tlmm 52 GPIO_ACTIVE_HIGH>;
+		pmic-wakeup-gpios = <&tlmm 93 GPIO_ACTIVE_HIGH>;
+		pmic-vcom-ctrl-gpios = <&tlmm 106 GPIO_ACTIVE_HIGH>;
 		vdd1v8-supply = <&vreg_l11a_1p8>;
 		vddio-supply = <&epd_vddio>;
 		v3p3-supply = <&vreg_l8b_3p0>;

@@ -14,7 +14,7 @@
 //   KONTIKI2_RAIL_TOUCH    l3b (VCC), l11a (VDD)            offline only
 //   KONTIKI2_RAIL_WIRELESS s5a l5a l6a l9a l19a, l13 load   offline only
 //   KONTIKI2_RAIL_EINK     l8b (MAX17135 V3P3), l11a (vdd1v8) offline only
-//   KONTIKI2_RAIL_EINK_DSI s5a/l6a for MDSS DSI0 vdda, s5 floor 1.328 V
+//   KONTIKI2_RAIL_EINK_DSI s5a/l6a for MDSS DSI0 vdda, s5 floor 1.328 V, l1b floor 0.88 V
 //
 // Shared-rail notes are in docs/integration/POWER_RAILS.md.
 &rpm_requests {
@@ -32,9 +32,18 @@
 			regulator-max-microvolt = <1050000>;
 			regulator-enable-ramp-delay = <200>;
 		};
-		/* Stock pm660l_l1: 0.800-0.925 V -> qusb_phy0 vdd-supply. */
+		/*
+		 * Stock pm660l_l1: 0.800-0.925 V -> qusb_phy0 vdd-supply.
+		 * With the E-Ink DSI PHY (vdda-0p9/14nm vcca, 73.4 mA load vote
+		 * only) the floor must match the factory 0.88 V; at 0.8 V the
+		 * PLL failed to lock and the link over-drove the panel on NA1.
+		 */
 		vreg_l1b_0p925: l1 {
+#ifdef KONTIKI2_RAIL_EINK_DSI
+			regulator-min-microvolt = <880000>;
+#else
 			regulator-min-microvolt = <800000>;
+#endif
 			regulator-max-microvolt = <925000>;
 			regulator-enable-ramp-delay = <250>;
 		};
