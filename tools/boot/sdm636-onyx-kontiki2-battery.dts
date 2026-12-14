@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+// M8 battery monitor-only DTS: M5 Stage-1 (<8 4>) plus PM660 RRADC and
+// Gen3 fuel gauge reads, simple-battery design info from factory DTB.
+// The SMB2 charger (pm660_charger) stays disabled: its probe enables
+// charging and writes current/voltage limits (unsafe for monitor-only).
+#include "sdm636-onyx-kontiki2-opp-thermal.dts"
+
+/ {
+	battery: battery {
+		compatible = "simple-battery";
+		/* Factory: nom-batt-capacity-mah 0xc4e = 3150 mAh (VERIFIED_SOURCE). */
+		charge-full-design-microamp-hours = <3150000>;
+		/* Factory cutoff 0xce4 mV; no separate min in factory profile. */
+		voltage-min-design-microvolt = <3300000>;
+		/* Factory qcom,max-voltage-uv 0x426030 = 4350000 uV. */
+		voltage-max-design-microvolt = <4350000>;
+		technology = "Li-ion";
+	};
+};
+
+&pm660_rradc {
+	status = "okay";
+};
+
+&pm660_fg {
+	status = "okay";
+	monitored-battery = <&battery>;
+	/* No power-supplies: charger psy is not registered (monitor-only). */
+};
+
+&pm660_charger {
+	/* Deliberately disabled: probe enables charging (see file header). */
+	status = "disabled";
+};

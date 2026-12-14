@@ -73,10 +73,12 @@ python3 -m unittest discover -s tools/boot -v
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`docs/milestones/M5-cpufreq-thermal.md`](docs/milestones/M5-cpufreq-thermal.md) — M5 CPU frequency scaling, OPP, RPM-SMD, regulator & thermal analysis (`Stage 1` `VERIFIED_DEVICE`: `qcom-rpmpd`, 11 thermal zones, PM660 VADC live)
+- [`docs/milestones/M8-battery.md`](docs/milestones/M8-battery.md) — M8 monitor-only battery/FG/charger analysis: factory PMIC peripherals, 3150 mAh profile, read-only FG backport, charger probe-write blocker (offline-verified, no device boot)
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — preserved recovery RAM-only DTS (`<0 114>`; `qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
   - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — verified `<8 4>` TLMM reservation and `EV_SW`/`SW_LID` `gpio-keys` DTS
   - `sdm636-onyx-kontiki2-opp-thermal.dts` & `opp-thermal.config` — Stage 1 M5 `PM_OPP` / `qcom-rpmpd` / `tsens-v2` / `pm660` thermal DTS + config (`<8 4>` preserved)
+  - `sdm636-onyx-kontiki2-battery.dts`, `battery.config`, `battery-diag.sh`, `patches/0002-power-supply-qcom-pm660-fg-monitor.patch` — M8 monitor-only FG (read-only backport) + RRADC, `simple-battery` 3150 mAh; SMB2 charger disabled
   - `mainline-probe.config`, `tlmm-diag.config`, `lid.config` — `allnoconfig` fragments (block/MMC/DRM/MSM serial/autosleep disabled)
   - `patches/0001-pinctrl-msm-tlmm-diag.patch` — opt-in single-pin TLMM MMIO read diagnostic (`CONFIG_PINCTRL_MSM_TLMM_DIAG`)
   - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`15` offline unit tests total across `tools/boot/`)
