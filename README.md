@@ -44,7 +44,8 @@
 | Debian 13 tmpfs root, systemd PID 1, SSH/SFTP | **Confirmed** (virtio) | **Confirmed** ([r5](docs/milestones/M2-ssh-debian.md#trixie-r5-keep-tmpfiles-cleanup-on-a-blockless-kernel), 30 minutes over NCM, CPUs `0-7`) |
 | [TLMM GPIO105](docs/milestones/M4-gpio.md) & [`GPIO_MAP.md`](docs/hardware/GPIO_MAP.md) | `lid_probe` + DT/config + watcher/reboot offline tests pass (`12/12`) | **Confirmed (`Exp 1` & `Exp 2`, 30-min soak):** `<8 4>` boots cleanly; all 110 lines (`0–7, 12–113`) read safely; `EV_SW`/`SW_LID` transitions (`SW_LID=1/0`, IRQ 41 `0->4`) + `up=1956.90 s` stable; Android ADB returned |
 | Debian 13 ARM64 `dash` + `libc6` + `syscall_smoke` (`getrandom`/`futex`) | **Confirmed** (`konos-debian13-dash-ok`, `konos-syscall-smoke-ok`) | **Not run on device** |
-| E-Ink (`ED078KH4`), touchscreen, frontlight, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
+| [Frontlight, physical buttons and power-button LED](docs/milestones/M6-peripherals.md) | Offline Linux 6.12 build and DTB checks | **Not run on device** |
+| E-Ink (`ED078KH4`), touchscreen, Wi-Fi/BT | Not modeled in QEMU (`virt`) | **Disabled / Not yet verified on mainline** |
 
 ---
 
@@ -73,13 +74,15 @@ python3 -m unittest discover -s tools/boot -v
 - [M2 diagnostic evidence](docs/milestones/M2-evidence.md) — idmap and FDT controls, QEMU traces, physical boot timeline and the original full lab record
 - [`docs/milestones/M2-handoff.md`](docs/milestones/M2-handoff.md) — Hardware RAM-boot safety protocol, single-process Fastboot verification, and manual recovery guide
 - [`docs/milestones/M5-cpufreq-thermal.md`](docs/milestones/M5-cpufreq-thermal.md) — M5 CPU frequency scaling, OPP, RPM-SMD, regulator & thermal analysis (`Stage 1` `VERIFIED_DEVICE`: `qcom-rpmpd`, 11 thermal zones, PM660 VADC live)
+- [`docs/milestones/M6-peripherals.md`](docs/milestones/M6-peripherals.md) — M6 frontlight, physical buttons and power-button LED (offline only)
 - [`tools/boot/`](tools/boot/):
   - `sdm636-onyx-kontiki2-review.dts` (`SPDX-License-Identifier: GPL-2.0-only`) — preserved recovery RAM-only DTS (`<0 114>`; `qusb2phy0`/`usb3_dwc3` high-speed peripheral; `sdhc_*`/`mdss`/`gpu`/`remoteproc_*` disabled)
   - `sdm636-onyx-kontiki2-tlmm-diag.dts` & `sdm636-onyx-kontiki2-lid.dts` — verified `<8 4>` TLMM reservation and `EV_SW`/`SW_LID` `gpio-keys` DTS
   - `sdm636-onyx-kontiki2-opp-thermal.dts` & `opp-thermal.config` — Stage 1 M5 `PM_OPP` / `qcom-rpmpd` / `tsens-v2` / `pm660` thermal DTS + config (`<8 4>` preserved)
+  - `sdm636-onyx-kontiki2-peripherals.dts`, `peripherals.config` & `patches/0002-backlight-lm3630a-vdd-supply.patch` — M6 peripherals and consumer-managed frontlight VDD
   - `mainline-probe.config`, `tlmm-diag.config`, `lid.config` — `allnoconfig` fragments (block/MMC/DRM/MSM serial/autosleep disabled)
   - `patches/0001-pinctrl-msm-tlmm-diag.patch` — opt-in single-pin TLMM MMIO read diagnostic (`CONFIG_PINCTRL_MSM_TLMM_DIAG`)
-  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers (`15` offline unit tests total across `tools/boot/`)
+  - `build_mainline_boot.py` & `build_ram_probe.py` — legacy v0 image packagers
   - `ram-init.sh`, `syscall_smoke.c`, `lid_probe.c`, `tlmm-diag.sh`, `lid-diag.sh`, `opp-thermal-diag.sh`, `watch_ncm_ssh.sh`, `ssh_reboot_android.sh`, `sctlr-roundtrip.S` — init/diagnostics, NCM watcher/reboot, and QEMU/host helpers
 
 ## Licensing & Attribution

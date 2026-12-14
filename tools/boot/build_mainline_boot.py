@@ -51,6 +51,7 @@ def main():
     p.add_argument('dtb', type=Path)
     p.add_argument('output', type=Path, help='new local output directory')
     p.add_argument('--ramdisk', type=Path, help='optional external gzip initramfs')
+    p.add_argument('--cmdline-extra', default='', help='optional extra kernel cmdline tokens')
     args = p.parse_args()
     try:
         stock = checked(args.stock_boot, STOCK, 16 << 20)
@@ -60,7 +61,10 @@ def main():
         if ramdisk and not ramdisk.startswith(b'\x1f\x8b'):
             raise ValueError('external ramdisk must be gzip-compressed')
         payload = build_image_gz_dtb(image_gz, dtb)
-        boot_img = pack_v0(stock, ramdisk, kernel=payload, cmdline=MAINLINE_CMDLINE)
+        cmdline = MAINLINE_CMDLINE
+        if args.cmdline_extra.strip():
+            cmdline = cmdline + b' ' + args.cmdline_extra.strip().encode('ascii')
+        boot_img = pack_v0(stock, ramdisk, kernel=payload, cmdline=cmdline)
         args.output.mkdir(mode=0o700)
         for name, blob in (('Image.gz-dtb', payload), ('konos-mainline-probe.img', boot_img)):
             path = args.output / name
