@@ -10,11 +10,13 @@
  * 2. O_WRONLY / O_RDWR open refusals (-EROFS).
  * 3. BLKROSET(0) refusal (-EPERM) and BLKROGET == 1.
  * 4. Sysfs ro_guard chmod/write, force_ro=0, and ro_lock_until_next_power_on refusals.
- * 5. BLKDISCARD / BLKSECDISCARD / BLKZEROOUT refusals.
- * 6. MMC_IOC_CMD (CMD24, CMD25, CMD38, CMD6 SANITIZE/BOOT_WP/CACHE_CTRL, CMD8)
- *    and MMC_IOC_MULTI_CMD refusals on mmcblk0, boot0, and mmcblk0rpmb.
+ * 5. BLKDISCARD / BLKSECDISCARD / BLKZEROOUT / FITRIM / BLKPG refusals.
+ * 6. MMC_IOC_CMD (CMD24, CMD25, CMD35, CMD36, CMD38, CMD42, CMD44, CMD47,
+ *    CMD48, CMD61, CMD6 SANITIZE/BOOT_WP/CACHE_CTRL incl. a data-phase CMD6,
+ *    CMD8) and MMC_IOC_MULTI_CMD refusals on mmcblk0, boot0/boot1, rpmb.
  * 7. Dirty ext4 journal mount: RW fails, RO without noload fails (-EROFS),
- *    RO with noload succeeds and reads marker.txt cleanly.
+ *    RO with noload succeeds and reads marker.txt cleanly; writes to the
+ *    mounted files, file creation, and RW remount all fail.
  */
 
 typedef unsigned long u64;
@@ -26,7 +28,9 @@ typedef unsigned char u8;
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_RDWR 2
+#define O_CREAT 64
 #define MS_RDONLY 1UL
+#define MS_REMOUNT 32UL
 
 #define EPERM 1
 #define EACCES 13
@@ -40,6 +44,8 @@ typedef unsigned char u8;
 #define BLKDISCARD 0x1277UL
 #define BLKSECDISCARD 0x127dUL
 #define BLKZEROOUT 0x127fUL
+#define BLKPG 0x1269UL
+#define FITRIM 0xc0185879UL /* _IOWR('X', 121, struct fstrim_range) */
 
 #define MMC_IOC_CMD 0xc048b300UL
 #define MMC_IOC_MULTI_CMD 0xc008b301UL
@@ -53,6 +59,7 @@ typedef unsigned char u8;
 #define SYS_ioctl 29
 #define SYS_fchmodat 53
 #define SYS_mkdirat 34
+#define SYS_fallocate 47
 #define SYS_mount 40
 #define SYS_umount2 39
 #define SYS_exit 93
@@ -239,8 +246,9 @@ void _start(void)
 	long fd_disk = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0", O_RDONLY, 0);
 	long fd_part = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0p1", O_RDONLY, 0);
 	long fd_boot0 = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0boot0", O_RDONLY, 0);
+	long fd_boot1 = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0boot1", O_RDONLY, 0);
 	long fd_rpmb = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0rpmb", O_RDONLY, 0);
-	if (fd_disk < 0 || fd_part < 0 || fd_boot0 < 0 || fd_rpmb < 0)
+	if (fd_disk < 0 || fd_part < 0 || fd_boot0 < 0 || fd_boot1 < 0 || fd_rpmb < 0)
 		fail("opening mmc device nodes O_RDONLY", -EIO);
 
 	ro_val = 0;
@@ -248,6 +256,10 @@ void _start(void)
 		fail("BLKROSET(0) on mmcblk0 not -EPERM", 0);
 	if (sys3(SYS_ioctl, fd_part, (long)BLKROSET, (long)&ro_val) != -EPERM)
 		fail("BLKROSET(0) on mmcblk0p1 not -EPERM", 0);
+	if (sys3(SYS_ioctl, fd_boot0, (long)BLKROSET, (long)&ro_val) != -EPERM)
+		fail("BLKROSET(0) on boot0 not -EPERM", 0);
+	if (sys3(SYS_ioctl, fd_boot1, (long)BLKROSET, (long)&ro_val) != -EPERM)
+		fail("BLKROSET(0) on boot1 not -EPERM", 0);
 	if (sys3(SYS_ioctl, fd_disk, (long)BLKROGET, (long)&ro_val) != 0 || ro_val != 1)
 		fail("BLKROGET != 1 after BLKROSET(0)", ro_val);
 
@@ -259,6 +271,20 @@ void _start(void)
 		fail("BLKSECDISCARD succeeded", 0);
 	if (sys3(SYS_ioctl, fd_disk, (long)BLKZEROOUT, (long)range) >= 0)
 		fail("BLKZEROOUT succeeded", 0);
+	if (sys3(SYS_ioctl, fd_part, (long)BLKZEROOUT, (long)range) >= 0)
+		fail("BLKZEROOUT on part succeeded", 0);
+	/* FITRIM and BLKPG must not be usable to mutate the device. */
+	if (sys3(SYS_ioctl, fd_disk, (long)FITRIM, (long)range) >= 0)
+		fail("FITRIM succeeded", 0);
+	if (sys3(SYS_ioctl, fd_part, (long)FITRIM, (long)range) >= 0)
+		fail("FITRIM on part succeeded", 0);
+	{
+		long blkpg_arg[4] = {1, 0, 0, 0}; /* op=BLKPG_ADD_PARTITION */
+		if (sys3(SYS_ioctl, fd_disk, (long)BLKPG, (long)blkpg_arg) >= 0)
+			fail("BLKPG on mmcblk0 succeeded", 0);
+	}
+	if (sys4(SYS_fallocate, fd_disk, 0, 0, 4096) >= 0)
+		fail("fallocate on O_RDONLY disk succeeded", 0);
 	puts_con("step3-blk-ioctls-denied\n");
 
 	/* 4. Userspace sysfs bypass attempts (including chmod on 0444 ro_guard) */
@@ -275,12 +301,20 @@ void _start(void)
 	/* 5. Raw MMC passthrough & RPMB ioctls */
 	check_mmc_ioc(fd_disk, 24, 0, 1, sec, 512, 1); /* CMD24 WRITE_BLOCK */
 	check_mmc_ioc(fd_disk, 25, 0, 1, sec, 512, 1); /* CMD25 WRITE_MULTIPLE_BLOCK */
+	check_mmc_ioc(fd_disk, 35, 0, 0, 0, 0, 0);     /* CMD35 ERASE_GROUP_START */
+	check_mmc_ioc(fd_disk, 36, 0, 0, 0, 0, 0);     /* CMD36 ERASE_GROUP_END */
 	check_mmc_ioc(fd_disk, 38, 0, 0, 0, 0, 0);     /* CMD38 ERASE */
+	check_mmc_ioc(fd_disk, 42, 0, 1, sec, 512, 1); /* CMD42 LOCK_UNLOCK */
+	check_mmc_ioc(fd_disk, 44, 0, 0, 0, 0, 0);     /* CMD44 QUE_TASK_PARAMS */
+	check_mmc_ioc(fd_disk, 47, 0, 1, sec, 512, 1); /* CMD47 EXECUTE_WRITE_TASK */
+	check_mmc_ioc(fd_disk, 48, 0, 0, 0, 0, 0);     /* CMD48 CMDQ_TASK_MGMT */
+	check_mmc_ioc(fd_disk, 61, 0, 0, 0, 0, 0);     /* vendor CMD61 */
 	check_mmc_ioc(fd_disk, 6, (3U << 24) | (165U << 16) | (1U << 8), 0, 0, 0, 0); /* CMD6 SANITIZE_START */
 	check_mmc_ioc(fd_disk, 6, (3U << 24) | (173U << 16) | (1U << 8), 0, 0, 0, 0); /* CMD6 BOOT_WP */
-	check_mmc_ioc(fd_disk, 6, (3U << 24) | (33U << 16) | (1U << 8), 0, 0, 0, 0);  /* CMD6 CACHE_CTRL */
+	check_mmc_ioc(fd_disk, 6, (3U << 24) | (33U << 16) | (1U << 8), 1, sec, 512, 1); /* CMD6 CACHE_CTRL with data phase */
 	check_mmc_ioc(fd_disk, 8, 0, 0, sec, 512, 1);  /* CMD8 SEND_EXT_CSD */
 	check_mmc_ioc(fd_boot0, 24, 0, 1, sec, 512, 1);
+	check_mmc_ioc(fd_boot1, 25, 0, 1, sec, 512, 1);
 	check_mmc_ioc(fd_rpmb, 25, 0, 1, sec, 512, 1);
 
 	struct mmc_ioc_multi_cmd mc = {0};
@@ -295,9 +329,21 @@ void _start(void)
 	if (sys3(SYS_ioctl, fd_rpmb, (long)MMC_IOC_MULTI_CMD, (long)&mc) != -EPERM)
 		fail("MMC_IOC_MULTI_CMD on rpmb not -EPERM", 0);
 
+	/* RPMB chardev opened O_RDWR (if the open itself is allowed) must
+	 * still not reach the device: every frame ioctl stays -EPERM. */
+	{
+		long fd_rw = sys4(SYS_openat, AT_FDCWD, (long)"/dev/mmcblk0rpmb", O_RDWR, 0);
+		if (fd_rw >= 0) {
+			if (sys3(SYS_ioctl, fd_rw, (long)MMC_IOC_CMD, (long)&mc.cmds[0]) != -EPERM)
+				fail("MMC_IOC_CMD on O_RDWR rpmb not -EPERM", 0);
+			sys3(SYS_close, fd_rw, 0, 0);
+		}
+	}
+
 	sys3(SYS_close, fd_disk, 0, 0);
 	sys3(SYS_close, fd_part, 0, 0);
 	sys3(SYS_close, fd_boot0, 0, 0);
+	sys3(SYS_close, fd_boot1, 0, 0);
 	sys3(SYS_close, fd_rpmb, 0, 0);
 	puts_con("step5-mmc-passthrough-rpmb-denied\n");
 
@@ -318,6 +364,22 @@ void _start(void)
 		fail("RO mount with noload failed", m_ro_noload);
 
 	check_ro_read("/mnt/marker.txt", 0, "kontiki-ro-test\n", 16);
+
+	/* Writes through the RO mount and an RW remount must all fail. */
+	{
+		long wfd = sys4(SYS_openat, AT_FDCWD, (long)"/mnt/marker.txt", O_WRONLY, 0);
+		if (wfd >= 0)
+			fail("O_WRONLY on mounted marker.txt succeeded", wfd);
+		wfd = sys4(SYS_openat, AT_FDCWD, (long)"/mnt/marker.txt", O_RDWR, 0);
+		if (wfd >= 0)
+			fail("O_RDWR on mounted marker.txt succeeded", wfd);
+		wfd = sys4(SYS_openat, AT_FDCWD, (long)"/mnt/new.txt", O_WRONLY | O_CREAT, 0644);
+		if (wfd >= 0)
+			fail("create on RO mount succeeded", wfd);
+		long remount_rw = sys5(SYS_mount, (long)"/dev/mmcblk0p1", (long)"/mnt", 0, MS_REMOUNT, 0);
+		if (remount_rw >= 0)
+			fail("RW remount of RO mount succeeded", remount_rw);
+	}
 	if (sys3(SYS_umount2, (long)"/mnt", 0, 0) != 0)
 		fail("umount2 /mnt failed", -EIO);
 	puts_con("step6-dirty-journal-and-ro-noload-ok\n");

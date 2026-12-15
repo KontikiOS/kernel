@@ -161,14 +161,14 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +				    mmc_hostname(host), mrq->cmd->opcode);
 +		return false;
 +	case MMC_QUE_TASK_PARAMS:
-+		if (!(mrq->cmd->arg & BIT(30))) {
-+			pr_warn_ratelimited("%s: ro_guard blocked CQE write CMD44\n",
-+					    mmc_hostname(host));
-+			return false;
-+		}
-+		return true;
++		/* Software never sends CMD44 in 6.12; CQE hardware
++		 * generates it below the mrq layer for queued tasks,
++		 * already gated by MMC_DATA_WRITE above. Block it. */
++		pr_warn_ratelimited("%s: ro_guard blocked CQE CMD44 at mrq layer\n",
++				    mmc_hostname(host));
++		return false;
 +	case MMC_SWITCH:
-+		if (host->card && mmc_card_mmc(host->card) && !mrq->data) {
++		if (host->card && mmc_card_mmc(host->card)) {
 +			u32 arg = mrq->cmd->arg;
 +			u8 mode = (arg >> 24) & 0x3;
 +			u8 index = (arg >> 16) & 0xff;
