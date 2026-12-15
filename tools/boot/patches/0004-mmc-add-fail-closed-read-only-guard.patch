@@ -208,17 +208,19 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  static int mmc_schedule_delayed_work(struct delayed_work *work,
  				     unsigned long delay)
  {
-@@ -300,6 +419,9 @@
- 	unsigned int i, sz = 0;
- 	struct scatterlist *sg;
- 
-+	if (!mmc_ro_guard_mrq_allowed(host, mrq))
+@@ -309,6 +428,11 @@
+ 		mrq->sbc->error = 0;
+ 		mrq->sbc->mrq = mrq;
+ 	}
++	if (!mmc_ro_guard_mrq_allowed(host, mrq)) {
++		if (mrq->cmd)
++			mrq->cmd->retries = 0;
 +		return -EPERM;
-+
- 	if (mrq->cmd) {
- 		mrq->cmd->error = 0;
- 		mrq->cmd->mrq = mrq;
-@@ -1762,6 +1884,9 @@
++	}
+ 	if (mrq->data) {
+ 		if (mrq->data->blksz > host->max_blk_size ||
+ 		    mrq->data->blocks > host->max_blk_count ||
+@@ -1762,6 +1886,9 @@
  	unsigned int rem, to = from + nr;
  	int err;
  
@@ -230,7 +232,15 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  
 --- a/drivers/mmc/core/mmc.c
 +++ b/drivers/mmc/core/mmc.c
-@@ -1841,9 +1841,9 @@
+@@ -1656,6 +1656,7 @@
+ 
+ 		card->ocr = ocr;
+ 		card->type = MMC_TYPE_MMC;
++		host->card = card;
+ 		card->rca = 1;
+ 		memcpy(card->raw_cid, cid, sizeof(card->raw_cid));
+ 	}
+@@ -1841,9 +1842,9 @@
  	mmc_select_powerclass(card);
  
  	/*
@@ -242,7 +252,7 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  		err = mmc_switch(card, EXT_CSD_CMD_SET_NORMAL,
  				EXT_CSD_HPI_MGMT, 1,
  				card->ext_csd.generic_cmd6_time);
-@@ -1864,8 +1864,9 @@
+@@ -1864,8 +1865,9 @@
  	 * reported to need ~800 ms timeout, while enabling the cache after
  	 * sudden power failure tests. Let's extend the timeout to a minimum of
  	 * DEFAULT_CACHE_EN_TIMEOUT_MS and do it for all cards.
@@ -253,6 +263,18 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  		unsigned int timeout_ms = MIN_CACHE_EN_TIMEOUT_MS;
  
  		timeout_ms = max(card->ext_csd.generic_cmd6_time, timeout_ms);
+@@ -1939,8 +1941,10 @@
+ 	return 0;
+ 
+ free_card:
+-	if (!oldcard)
++	if (!oldcard) {
++		host->card = NULL;
+ 		mmc_remove_card(card);
++	}
+ err:
+ 	return err;
+ }
 --- a/drivers/mmc/core/mmc_ops.c
 +++ b/drivers/mmc/core/mmc_ops.c
 @@ -602,6 +602,12 @@

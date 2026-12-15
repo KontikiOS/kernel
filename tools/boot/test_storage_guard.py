@@ -60,7 +60,20 @@ class StorageGuardSourceTest(unittest.TestCase):
         self.assertIn('ro_guard blocked CMD6 without known MMC card', added)
         # The redundant/dead out_err CQE guard was removed; the start-of-prep
         # guard in mmc_mrq_prep is the single enforcement point.
-        self.assertNotIn('out_err:\n+\tif (!mmc_ro_guard_mrq_allowed', PATCH.read_text())
+        patch = PATCH.read_text()
+        self.assertNotIn('out_err:\n+\tif (!mmc_ro_guard_mrq_allowed', patch)
+        # A rejected command must not be retried by mmc_wait_for_req_done(),
+        # which would bypass mmc_mrq_prep and submit an unprepared request.
+        self.assertNotIn('+\tif (!mmc_ro_guard_mrq_allowed(host, mrq))\n+\t\treturn -EPERM;', patch)
+        self.assertIn('+\tif (!mmc_ro_guard_mrq_allowed(host, mrq)) {\n'
+                      '+\t\tif (mrq->cmd)\n'
+                      '+\t\t\tmrq->cmd->retries = 0;\n'
+                      '+\t\treturn -EPERM;\n'
+                      '+\t}', patch)
+        # MMC init CMD6 runs before host->card was historically published;
+        # publish the allocated MMC card early so the strict NULL check allows
+        # legitimate card init while still rejecting unknown/non-MMC CMD6.
+        self.assertIn('+\t\thost->card = card;', patch)
 
     def test_qemu_adversary_and_harness_cover_required_cases(self):
         adv = ADVERSARY.read_text()
@@ -268,13 +281,16 @@ int main(void)
         qemu = os.environ.get('QEMU', '/home/pestix/code/KonOS/artifacts/analysis/m2/qemu-local/usr/bin/qemu-system-aarch64')
         if not Path(qemu).is_file():
             self.fail('KONTIKI_EMMC_QEMU_IMAGE set but QEMU binary missing')
+        initramfs = os.environ.get('KONTIKI_EMMC_QEMU_INITRAMFS')
+        if not initramfs:
+            self.fail('KONTIKI_EMMC_QEMU_IMAGE set but KONTIKI_EMMC_QEMU_INITRAMFS missing')
         tc = testenv.inp().toolchain
         with tempfile.TemporaryDirectory(prefix='storage-qemu-') as td:
             adv = Path(td) / 'emmc_ro_adversary'
-            r = tc.run([tc.bin('clang'), '--target=aarch64-linux-gnu', '-nostdlib', '-static',
+            r = tc.run([tc.bin('clang'), '--target=aarch64-linux-gnu', '-ffreestanding',
+                        '-fno-stack-protector', '-nostdlib', '-static', '-fuse-ld=lld',
                         '-O2', str(ADVERSARY), '-o', str(adv)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
-            initramfs = HERE / '../../artifacts/inputs/initramfs-trixie-r5.cpio.xz'
             r = subprocess.run(['bash', str(QEMU_SCRIPT), image, str(initramfs),
                                 str(adv), str(Path(td) / 'run')],
                                capture_output=True, text=True, timeout=120)
