@@ -1,0 +1,2 @@
+           CPU0       CPU1       CPU2       CPU3
+  8:       1200          0          0          0  GICv3  8 Level     arch_timer

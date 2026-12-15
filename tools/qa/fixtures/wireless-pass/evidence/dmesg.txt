@@ -1,0 +1,4 @@
+[    0.000000] Linux version 6.12.0-qa #1 SMP PREEMPT aarch64
+[    3.100000] ath10k_snoc c000000.remoteproc: qca9377 hw1.0 firmware ver
+[    3.400000] Bluetooth: hci0: WCN3990 controller registered
+[    5.000000] systemd[1]: Started Debian RAM guest bootstrap

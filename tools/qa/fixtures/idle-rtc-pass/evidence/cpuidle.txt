@@ -1,0 +1,4 @@
+cpu0 states=WFI,
+cpu1 states=WFI,
+cpu2 states=WFI,
+cpu3 states=WFI,

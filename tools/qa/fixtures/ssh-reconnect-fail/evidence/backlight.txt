@@ -1,0 +1,2 @@
+warm brightness=0 actual=0
+white brightness=0 actual=0

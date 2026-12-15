@@ -1,0 +1,5 @@
+ro_guard=Y
+mmcblk1 ro=1 force_ro=1
+mmcblk1boot0 ro=1 force_ro=1
+mmcblk1boot1 ro=1 force_ro=1
+mmcblk1rpmb ro=1 force_ro=1

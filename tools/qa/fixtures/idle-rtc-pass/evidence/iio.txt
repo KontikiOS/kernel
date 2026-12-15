@@ -1,0 +1,2 @@
+device=iio:device0 name=pm660-rradc labels=usbin_v,usbin_i,batt_id,
+device=iio:device1 name=pm660-vadc labels=vph_pwr,die_temp,

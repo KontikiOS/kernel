@@ -1,0 +1,1 @@
+device pins pinmux-groups pinmux-functions gpio-ranges debugfs

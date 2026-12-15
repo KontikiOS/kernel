@@ -1,0 +1,9 @@
+[    0.000000] Linux version 6.12.0-qa #1 SMP PREEMPT aarch64
+[    2.100000] edt_ft5x06 0-0008: ft5436: read 0xa3 try 0: -6
+[    2.120000] edt_ft5x06 0-0008: ft5436: read 0xa3 try 1: -6
+[    2.140000] edt_ft5x06 0-0008: ft5436: read 0xa3 try 2: -6
+[    2.160000] edt_ft5x06 0-0008: ft5436: read 0xa3 try 3: -6
+[    2.180000] edt_ft5x06 0-0008: ft5436: read 0xa3 try 4: -6
+[    2.300000] edt_ft5x06 0-0008: ft5436: chip not valid after 5 tries
+[    2.300000] edt_ft5x06 0-0008: probe failed at identify: -6
+[    5.000000] systemd[1]: Started Debian RAM guest bootstrap

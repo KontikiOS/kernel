@@ -1,0 +1,21 @@
+{
+  "profile": "integrated",
+  "image": "build/integrated/boot/kontiki2-integrated.img",
+  "expected_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "expected_serial": "<device-serial-redacted>",
+  "kernel_config": "build/integrated/out/.config",
+  "build_manifest": "build/integrated/manifest.json",
+  "comment": "Replace expected_sha256 with the release image digest (kbuild manifest / SHA256SUMS) before any run. Dry-run and mock runs tolerate a placeholder; a real run refuses unless --authorize-sha256 equals it exactly.",
+  "steps": [
+    {"type": "android_baseline", "timeout_s": 30},
+    {"type": "boot"},
+    {"type": "wait_ssh", "timeout_s": 170},
+    {"type": "collect_evidence"},
+    {"type": "soak", "samples": 3, "interval_s": 60},
+    {"type": "wait_user", "id": "frontlight_visual", "prompt": "Frontlight turned on warm then white independently and fully off?"},
+    {"type": "wait_user", "id": "led_visual", "prompt": "Power LED red/blue lit visibly, then off?"},
+    {"type": "wait_user", "id": "buttons_physical", "prompt": "Power key, Back bezel key and cover (SW_LID) each operated and seen?"},
+    {"type": "check"},
+    {"type": "reboot_android", "timeout_s": 120}
+  ]
+}

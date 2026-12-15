@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SUITES = [ROOT / 'tools' / 'boot', ROOT / 'tools' / 'kbuild']
+SUITES = [ROOT / 'tools' / 'boot', ROOT / 'tools' / 'kbuild', ROOT / 'tools' / 'qa']
 
 
 def main():

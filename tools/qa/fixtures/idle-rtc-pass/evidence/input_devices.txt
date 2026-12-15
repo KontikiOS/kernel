@@ -1,0 +1,13 @@
+I: Bus=0019 Vendor=0001 Product=0001 Version=0100
+N: Name="pm8941_pwrkey"
+H: Handlers=event0
+B: PROP=0
+B: EV=3
+B: KEY=10000000000000 0
+I: Bus=0019 Vendor=0019 Product=0001 Version=0100
+N: Name="gpio-keys"
+H: Handlers=event1
+B: PROP=0
+B: EV=3
+B: KEY=34200 100000000000000 0
+B: SW=1

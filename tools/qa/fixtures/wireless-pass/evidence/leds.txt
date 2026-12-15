@@ -1,0 +1,3 @@
+red:status brightness=0
+blue:status brightness=0
+green:status brightness=0

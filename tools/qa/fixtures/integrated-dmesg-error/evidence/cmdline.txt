@@ -1,0 +1,1 @@
+console=ttyMSM0,115200n8 earlycon=msm_geni_serial,0x4a90000 androidboot.hardware=qcom systemd.restore_state=0 systemd.gpt_auto=0

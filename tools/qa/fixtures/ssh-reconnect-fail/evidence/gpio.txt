@@ -1,0 +1,2 @@
+gpiochip0: GPIOs 0-119, parent: platform/3100000.pinctrl
+ gpio-105 (                    |gpio-keys               ) in  hi

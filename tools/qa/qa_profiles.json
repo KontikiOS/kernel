@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "comment": "QA safety overlay on top of integration/profiles.json (single source of truth for profile contents, resolved via tools/kbuild/profiles.py). This file only classifies how a profile may be run by the QA orchestrator. Feature lists are never duplicated here.",
+  "safety_classes": {
+    "SAFE_READONLY": "Monitor/read-only profile (no charger control, no HV, no DVFS writes, no suspend). Still needs explicit operator authorization of profile+image SHA for a real transport.",
+    "SUPERVISED_EXPERIMENTAL": "Experimental driver surface. Real transport additionally needs --supervised-ok. Steps that energize hardware (HV frame, active charging, DVFS writes, suspend, deep idle) are forbidden in QA plans regardless of this class.",
+    "FORBIDDEN_AUTO": "Reserved: a profile/step class the orchestrator must never run automatically. No current profile maps here; HV (runbook stage H5) is deliberately not a profile."
+  },
+  "profiles": {
+    "recovery":               {"safety": "SAFE_READONLY"},
+    "base":                   {"safety": "SAFE_READONLY"},
+    "peripherals":            {"safety": "SAFE_READONLY"},
+    "storage-ro":             {"safety": "SAFE_READONLY"},
+    "integrated":             {"safety": "SAFE_READONLY"},
+    "experimental-battery":   {"safety": "SAFE_READONLY", "note": "monitor-only fuel gauge/RRADC, no charger driver"},
+    "eink-probe":             {"safety": "SAFE_READONLY", "note": "stage-0 bus diagnostic, nothing powered, no DRM"},
+    "experimental-touchscreen": {"safety": "SUPERVISED_EXPERIMENTAL"},
+    "diag-touchscreen":       {"safety": "SUPERVISED_EXPERIMENTAL", "note": "read-only FT5436 diagnostic; the base driver still toggles reset and enables ts_vcc/ts_vdd"},
+    "diag-touchscreen-stockseq": {"safety": "SUPERVISED_EXPERIMENTAL", "note": "stock pre-power order experiment; changes GPIO/regulator order, A/B only after diag-touchscreen"},
+    "experimental-dvfs-ro":   {"safety": "SUPERVISED_EXPERIMENTAL", "note": "read-only OSM/CPRh/PLL register reads; an external abort is possible, no writes, active scaling BLOCKED"},
+    "experimental-wireless":  {"safety": "SUPERVISED_EXPERIMENTAL"},
+    "experimental-audio":     {"safety": "SUPERVISED_EXPERIMENTAL"},
+    "charging-monitor":       {"safety": "SUPERVISED_EXPERIMENTAL", "note": "monitor-only SMB2 reporting; active charging steps are forbidden in plans"},
+    "idle-safe":              {"safety": "SUPERVISED_EXPERIMENTAL", "note": "retention-only cpuidle + RTC read-only; suspend/deep-idle steps are forbidden"},
+    "experimental-eink":      {"safety": "SUPERVISED_EXPERIMENTAL", "note": "boot/H1/H3 only under the staged runbook; hv_frame steps are forbidden in plans (stage H5 needs its own reviewed authorization)"}
+  }
+}

@@ -1,0 +1,4 @@
+regulator_summary (excerpt)
+ onyx-vsys            1800000  1800000  1  1 enabled
+ ts_vcc                 3000000  3000000  0  0 disabled
+ ts_vdd                 1800000  1800000  0  0 disabled

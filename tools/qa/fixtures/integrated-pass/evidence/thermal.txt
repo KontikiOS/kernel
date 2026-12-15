@@ -1,0 +1,11 @@
+/sys/class/thermal/thermal_zone0 cpu0 45000
+/sys/class/thermal/thermal_zone1 cpu1 44000
+/sys/class/thermal/thermal_zone2 cpu2 43000
+/sys/class/thermal/thermal_zone3 cpu3 43500
+/sys/class/thermal/thermal_zone4 cpu4 44500
+/sys/class/thermal/thermal_zone5 cpu5 44000
+/sys/class/thermal/thermal_zone6 cpu6 43000
+/sys/class/thermal/thermal_zone7 cpu7 45000
+/sys/class/thermal/thermal_zone8 gpu 41000
+/sys/class/thermal/thermal_zone9 pm660 27000
+/sys/class/thermal/thermal_zone10 pm660l 28000

@@ -1,0 +1,210 @@
+# KontikiOS hardware QA framework (`tools/qa/qa.py`)
+
+Automates the repeatable parts of a supervised hardware run — artifact and
+device-identity preflight, RAM boot, evidence collection, profile assertions,
+recovery to Android, and reporting — so the supervising agent analyzes
+defects instead of hand-collecting logs. **Dry-run is the default mode.**
+This framework was developed and tested **offline only** (`VERIFIED_OFFLINE`):
+no run described here has touched a physical device.
+
+## How it relates to existing tooling (no duplication)
+
+| Existing piece | Role kept | QA framework adds |
+|---|---|---|
+| `tools/kbuild/kbuild.py` + `integration/profiles.json` | profile contents, build, manifest, SHA256SUMS | QA *consumes* resolved features/cmdline/policy via `tools/kbuild/profiles.py`; safety classes live in `qa_profiles.json` (overlay only) |
+| `tools/boot/watch_ncm_ssh.sh` | host NCM setup/quirk handling on the reader port | orchestrator assumes it; `usb_ncm` evidence = host USB id snapshot |
+| `tools/boot/ssh_reboot_android.sh` | ssh `systemctl reboot --no-block` + ADB poll semantics | same semantics in `RealTransport.ssh_reboot_android` |
+| `tools/boot/battery-diag.sh`, `idle-diag.sh`, `*-diag.sh` | device-side read-only samplers | collector reads the same sysfs/procfs views (evidence allowlist); scripts remain the in-depth tools |
+| `docs/integration/HARDWARE_VALIDATION_RUNBOOK.md` | human runbook, stop conditions | checks encode its items 1–15 (integrated) and §5 per-profile expectations |
+| `qa-evidence/` (outside repo) | raw evidence from manual runs | session dirs under `qa-evidence/runs/` (gitignored) with raw files + manifest |
+
+## Safety model
+
+- **Dry-run by default.** `qa.py run --plan p.json` with no transport flag
+  validates the plan and prints what *would* run. No transport object is
+  constructed, no device is contacted.
+- **Real transport needs explicit authorization** of the exact profile and
+  image SHA256: `--real --authorize-profile P --authorize-sha256 S`, plus
+  `--supervised-ok` for `SUPERVISED_EXPERIMENTAL` profiles. Mismatch ⇒
+  refused (exit 2) before any device contact.
+- **No arbitrary commands in plans.** Plans contain typed steps only
+  (`android_baseline`, `boot`, `wait_ssh`, `collect_evidence`, `soak`,
+  `wait_user`, `check`, `reboot_android`). Evidence commands are a fixed
+  read-only allowlist in `evidence.py`. A `command` key anywhere in a step,
+  or an unknown step type, refuses the plan.
+- **Flash/erase/storage writes are constructively impossible**: the
+  transport interface has no such verbs (only `fastboot boot`, RAM-only).
+  `flash`, `erase`, `write_storage`, `setrw`, `oem`, … are rejected at plan
+  validation.
+- **Hardware-energizing steps are never automated**: `hv_frame`,
+  `active_charging`, `dvfs_write`, `suspend`, `deep_idle` (and aliases) are
+  rejected in every mode. E-Ink HV (stage H5) remains a separate, reviewed,
+  supervised action — it is deliberately not a QA step.
+- **Exclusive device lock**: an `flock` on `<out-root>/.device.lock` for the
+  whole run; a second session is refused while one holds it.
+- **Missing diagnostics ⇒ BLOCKED, never PASS.** Every check that needs
+  evidence it cannot see reports `BLOCKED`.
+- **Identity + artifact preflight before boot.** Image SHA256 mismatch or a
+  serial that does not match `expected_serial` aborts the run before
+  `fastboot boot` (see tests: `fastboot_calls == []`).
+
+Safety classes per profile are in `qa_profiles.json`:
+`SAFE_READONLY` (recovery, base, peripherals, storage-ro, integrated,
+experimental-battery, eink-probe) and `SUPERVISED_EXPERIMENTAL`
+(touchscreen, wireless, audio, charging-monitor, idle-safe,
+experimental-eink). Unknown profiles default to the stricter class.
+
+## Usage
+
+```sh
+# generate a default plan for a kbuild release image
+python3 tools/qa/qa.py plan --profile integrated \
+    --image build/integrated/boot/kontiki2-integrated.img \
+    --expected-sha256 $(sha256sum build/integrated/boot/kontiki2-integrated.img | cut -d' ' -f1) \
+    --expected-serial <device-serial-redacted> \
+    --kernel-config build/integrated/out/.config \
+    --build-manifest build/integrated/manifest.json \
+    --out qa-plan-integrated.json
+
+# dry-run (default): validate + show what would run
+python3 tools/qa/qa.py run --plan qa-plan-integrated.json
+
+# offline replay of a saved scenario (mock transport)
+python3 tools/qa/qa.py run --plan qa-plan-integrated.json --mock tools/qa/fixtures/integrated-pass
+
+# real supervised RAM-only run (operator authorization required)
+python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
+    --authorize-profile integrated --authorize-sha256 <sha> \
+    --ssh-key ~/.ssh/id_ed25519 --known-hosts ~/.ssh/known_hosts --usb-port 3-3
+
+# resume: answered no/missing operator prompts, or an interrupted session
+python3 tools/qa/qa.py resume --session qa-evidence/runs/<session> --mock <fixture>
+
+# compare two runs (exit 1 if any PASS -> FAIL/BLOCKED regression)
+python3 tools/qa/qa.py compare qa-evidence/runs/<old>/report.json qa-evidence/runs/<new>/report.json
+
+# campaign: sequential plans; stops at first FAIL/BLOCKED unless the
+# campaign file sets continue_on_fail / continue_on_blocked. Continuing
+# never escalates safety: every run re-validates its own plan + authorization.
+python3 tools/qa/qa.py campaign campaign.json --mock <fixture-root>
+```
+
+Exit codes: `0` PASS (or valid dry-run), `1` FAIL, `2` refused/usage,
+`3` BLOCKED, `4` WAITING_FOR_USER, `130` aborted.
+
+## Plan format
+
+```json
+{
+  "profile": "integrated",
+  "image": "build/integrated/boot/kontiki2-integrated.img",
+  "expected_sha256": "<64 hex>",
+  "expected_serial": "<device-serial-redacted>",
+  "kernel_config": "build/integrated/out/.config",
+  "build_manifest": "build/integrated/manifest.json",
+  "steps": [
+    {"type": "android_baseline", "timeout_s": 30},
+    {"type": "boot"},
+    {"type": "wait_ssh", "timeout_s": 170},
+    {"type": "collect_evidence"},
+    {"type": "soak", "samples": 3, "interval_s": 60},
+    {"type": "wait_user", "id": "frontlight_visual", "prompt": "..."},
+    {"type": "check"},
+    {"type": "reboot_android", "timeout_s": 120}
+  ]
+}
+```
+
+`qa.py plan` generates the default step list per profile. Every transport
+call carries an explicit timeout; `timeout_s` is bounds-checked (0, 3600].
+
+## Evidence (raw + manifest)
+
+Fixed read-only items (see `evidence.py` for exact commands): `cmdline`,
+`uname`, `dmesg`, `interrupts`, `thermal`, `regulators`, `gpio`, `pinctrl`,
+`input_devices`, `systemd_failed`, `usb_ncm` (host-side), plus per-feature
+`backlight`, `leds`, `emmc_ro`, `power_supply`, `iio`, `cpuidle`, `rtc`,
+`net_devices`, `remoteproc`, and repeated `soak` samples.
+
+Each session dir (`qa-evidence/runs/<utc>-<profile>-<rand>/`) contains:
+`evidence/<item>.txt` raw captures, `session.json` (state machine state,
+persisted after every step — this is what makes `resume` possible),
+`qa.log` (structured JSON-lines log), `report.json` and `manifest.json`
+(identical: timestamps, source git commit, image SHA256 + match, device
+identity, plan parameters, per-step results, per-check results, evidence
+file SHA256s, recovery status), and `report.md`.
+
+State machine: `planned → verifying_artifact → waiting_device → booting →
+waiting_ssh → collecting → checking → waiting_for_user → recovering →
+done|failed|blocked|waiting_for_user|aborted`. Interruption (`SIGINT`/
+`SIGTERM`) marks the session aborted and makes one best-effort recovery
+attempt when the device was booted. Resume from a mid-transition state
+(booting/waiting_ssh/recovering) refuses to guess the device state and
+reports BLOCKED with `recovery.status = pending_operator`.
+
+## Checks
+
+`checks.py` maps resolved kbuild features to assertions and reports
+`PASS / FAIL / BLOCKED / SKIPPED / WAITING_FOR_USER`:
+
+- *All profiles*: artifact SHA, device identity, Android baseline, RAM-only
+  boot, SSH session, cmdline tokens expected by the profile, kernel-config
+  policy (from `profiles.json`: debian-required + storage-required symbols,
+  forbidden symbols), no fatal dmesg patterns (`Oops`, `BUG:`, panic,
+  `ro_guard blocked`), no failed systemd units, plausible thermal zones.
+- *storage (`emmc-ro`)*: ro_guard locked=Y with every mmcblk `ro=1`; HS400
+  enhanced strobe in dmesg.
+- *peripherals*: frontlight dark at boot, `onyx-vsys` enabled, GPIO 105
+  present with 8–11 unallocated, pwrkey/gpio-keys inputs; visual/button
+  items are operator-confirmed (`WAITING_FOR_USER` until answered).
+- *touchscreen*: FT5436 probe (the `-6`/ENXIO failure is FAIL; dependent
+  input/regulator/touch checks become BLOCKED), ts rails, touch gestures.
+- *battery/charging-monitor*: `qcom-battery` telemetry presence and unit
+  plausibility (µV, 0.1 °C), RRADC IIO presence, no active SMB2 outside
+  monitor-only mode; current sign is `SKIPPED` (needs an unplugged run).
+- *idle-safe*: RTC present (read-only), exactly one (retention) cpuidle
+  state per CPU; suspend is `SKIPPED` by design (forbidden).
+- *wireless*: `wlan0` present, WCN/ath10k markers without firmware-load
+  failure. *audio*: ADSP remoteproc running + ALSA cards.
+  *eink/eink-probe*: no HV/VCOM rail enabled; DRM/FB config policy.
+
+Overall rollup: any FAIL ⇒ FAIL; else any BLOCKED ⇒ BLOCKED; else any
+WAITING_FOR_USER ⇒ WAITING_FOR_USER; else any PASS ⇒ PASS.
+
+## Offline fixtures & mock transport
+
+`fixtures/<scenario>/` = `meta.json` + `evidence/<item>.txt` +
+`user_confirmations.json`. `MockTransport` replays them; `soak_sample`
+lines are consumed one per call. Meta knobs: `serial`, `adb_devices`,
+`boot_completed_before/after_reboot`, `model`, `fastboot_rc`,
+`ssh_ready_after_polls`, `ssh_never`, `disconnect_after_boot`,
+`usb_before_boot/after_boot/after_disconnect/after_reboot`,
+`ssh_fail_keys`, `abort_on_key` (KeyboardInterrupt injection),
+`reboot_ssh_fails`, `return_to_android`.
+
+Scenarios: `integrated-pass`, `touchscreen-enxio` (FT5436 ENXIO),
+`usb-disconnect`, `ssh-reconnect-fail`, `integrated-dmesg-error`,
+`missing-telemetry` (empty evidence ⇒ BLOCKED, not PASS),
+`return-android-fail`, `identity-mismatch`, plus profile positives
+`battery-pass`, `idle-rtc-pass`, `wireless-pass`. SHA mismatch and identity
+mismatch are plan-side (covered in tests). Run them:
+
+```sh
+python3 tools/qa/test_qa.py            # or via tools/run_offline_tests.py
+```
+
+## Limitations (honest edges)
+
+- `RealTransport` is implemented against the existing watcher scripts'
+  semantics but has **not** been run against hardware (`VERIFIED_OFFLINE`
+  only, like the mock path). First real use must be supervised per the
+  runbook.
+- Some parsers are heuristics over sysfs text formats (`regulator_summary`
+  user counts, gpio debugfs layout, thermal zone count): they are pinned
+  by fixtures, but a kernel/debugfs format change will surface as
+  BLOCKED/FAIL rather than a silent pass — by design.
+- Soak monotonicity uses the first token of `/proc/uptime` per sample.
+- On `resume` with a real transport the boot session is assumed still
+  alive (ssh is re-polled by later steps); a device that rebooted in the
+  meantime will surface as missing evidence / BLOCKED, not a guessed pass.
+  Mock resume sets an explicit `booted` shim.

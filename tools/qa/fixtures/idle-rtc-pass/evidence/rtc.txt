@@ -1,0 +1,1 @@
+rtc0 name=pm660-rtc date=2026-12-15 time=10:00:00 since_epoch=1765800000 wakealarm=

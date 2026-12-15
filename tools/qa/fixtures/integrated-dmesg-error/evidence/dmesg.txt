@@ -1,0 +1,11 @@
+[    0.000000] Linux version 6.12.0-qa (gcc) #1 SMP PREEMPT aarch64
+[    0.378000] mmc1: Reset 0x1 never completed
+[    0.420000] mmc1: SDHCI controller on c084000.mmc
+[    0.512000] mmc1: new HS400 MMC card at address 0001
+[    0.540000] mmc1: HS400 enhanced strobe enabled, 8-bit bus width
+[    0.610000] mmcblk1: mmc1:0001 DX68MB 58.2 GiB
+[    1.200000] ACPI Firmware Bug: _OSC evaluation failed
+[    2.000000] hwmon: pm660 die temperature sensor registered
+[    5.100000] systemd[1]: Started Debian RAM guest bootstrap
+[   42.000000] BUG: kernel NULL pointer dereference, address: 0000000000000000
+[   42.000100] Oops: 0000 [#1] PREEMPT SMP

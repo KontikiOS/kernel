@@ -1,0 +1,9 @@
+{
+  "name": "integrated-then-experimental",
+  "comment": "Sequential mock/dry campaign example. Stops at the first FAIL/BLOCKED unless continue_on_fail/continue_on_blocked are set; continuing never escalates safety classes or authorizations (each run re-validates its plan). Real campaigns must run each plan with its own --authorize-* flags.",
+  "continue_on_blocked": false,
+  "continue_on_fail": false,
+  "runs": [
+    {"plan": "plan-integrated.json", "fixture": "../fixtures/integrated-pass"}
+  ]
+}
