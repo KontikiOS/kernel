@@ -29,7 +29,7 @@ def build_dtb(plan, tmp, mutate=None):
     else:
         src = explicit
     try:
-        return testenv.compile_dts(src, testenv.allpatches(), [profiles.DTS_DIR], tmp)
+        return testenv.compile_dts(src, testenv.patched_tree(plan.patch_groups), [profiles.DTS_DIR], tmp)
     finally:
         if text:
             src.unlink()
