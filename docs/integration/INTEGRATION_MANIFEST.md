@@ -143,3 +143,26 @@ in the image). Rebuilding `integrated` here again reproduced
 `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` exactly (DTB
 `e25043d848738210260965b43dddf4a4634f5486318bba79d4eca3732ede5615` likewise unchanged), so
 the hardware-verified combined image did not regress. No image was run on hardware.
+
+## kernel-overnight (integration/overnight-all) builds (offline only, no device)
+Base `kernel-integration-eink@4b5d590` + eink-audit `53d8c56 58769df fffc40a 2b9fa59 6b938d1` + dvfs `2ef8fd8` + ts-qa `b521173` (final-state files). Patch renumbering: audit 0014/0015/0016 -> **0015/0016/0017**; dvfs 0015 -> **0018**; ts-qa 0015/0016 -> **0019/0020**. Series 0000-0020, sha256 verified.
+All profiles built with `kbuild build --force -j2` under a 2-slot build lock; all gates passed (static-lint, final-config, vmlinux-symbols, dtb, dt-config-pairing, boot-image). Full offline gate: 158 tests, 0 failed, 0 skipped. `experimental-dvfs-active` refuses to build (BLOCKED, by design).
+`integrated` = `2059c73d…bf40f` (bit-identical to the hardware-verified image).
+| Profile | sha256 |
+|---|---|
+| `diag-touchscreen` | `eac0214036ea620f8679e8364366501c02d1101760f550a831cb48c6c297ef67` |
+| `experimental-dvfs-ro` | `59c89f1ef482e6d4187bc4e28d5616522bc6d5baf0d95a1f1d540130de8ccbbd` |
+| `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` |
+| `experimental-touchscreen` | `f8750b58958f591a1515cf2ac0fd6a466ac667152f7304ba6a8f6e86a1aa9a59` |
+| `experimental-eink` | `68f0150b49420a5d431d22d85691615265a79c705887e3ce0b3265efa9b645e0` |
+| `integrated` | `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` |
+| `experimental-battery` | `ddba9260cc46960ae3c6d292f8ff4b792445450329d7d35e112f6d23b6b62b14` |
+| `charging-monitor` | `58e45fcd5a60aa88754fc4801cbe26efadaf832af8b2526162a18117555d147a` |
+| `idle-safe` | `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` |
+| `experimental-wireless` | `51c9d8ba377cd17e82074ac55455ebbfd99a8e51491114107f8e84ec86e0aac0` |
+| `experimental-audio` | `8b6939e40b90619c22bc584da2ae2d15f6efab8b886a79d1b9e94974132b18d4` |
+| `peripherals` | `670810d33cccc69f4b5bee9a5a6f15925230e827a86983d0bdeccc48315d3ff2` |
+| `storage-ro` | `3b3600a2c000a5259cdc7e3a9182722a9c02c6c89b833840ff2af0a9cb9821e9` |
+| `base` | `f46ffef80d7df9e6f9da7c81bbadb2c4329fcb8294dae62c96f560cbd6f7e5e4` |
+| `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` |
+Independent review: no Critical/High findings; follow-ups applied (hv= cmdline forbidden, stale patch numbers, diag summary). The FT5436 ENXIO is NOT fixed by anything on this branch.
