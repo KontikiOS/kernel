@@ -34,7 +34,7 @@ that does not use it, and must never be `regulator-always-on` / `regulator-boot-
 | `pm660l_l4` | `EMMC` | 2.944-2.952 V | eMMC VCC | `VERIFIED_DEVICE` |
 | `pm660_l8` | `EMMC` | 1.75-1.80 V | eMMC VCCQ | `VERIFIED_DEVICE` |
 | `pm660l_l3` | `TOUCH` | 3.0 V | `ts_vcc` (behind TLMM 61) | `VERIFIED_SOURCE` |
-| `pm660_l11` | `TOUCH` or `EINK` | 1.78-1.95 V | `ts_vdd` (behind TLMM 62); **also E-Ink bridge/PMIC `vdd1v8`** | `VERIFIED_SOURCE` |
+| `pm660_l11` | `TOUCH` or `EINK` | 1.80-1.95 V (stock LDO range 1.78-1.95 V; software floor 1.80 V per FT5436 IOVCC min and stock request; the floor applies to every profile that has `TOUCH` or `EINK`) | `ts_vdd` (behind TLMM 62); **also E-Ink bridge/PMIC `vdd1v8`** | `VERIFIED_SOURCE` |
 | `pm660l_l8` | `EINK` | 3.0 V fixed | MAX17135 `vdd` (V3P3) via panel `v3p3-supply` | `VERIFIED_SOURCE` (factory DT) |
 | `pm660_s5` | `WIRELESS` or `EINK_DSI` | 1.224-1.35 V (floor 1.328 V with `EINK_DSI`) | parent of pm660_l6 | `VERIFIED_SOURCE` |
 | `pm660_l5` | `WIRELESS` | 0.848 V | WCN3990 CX/MX | `VERIFIED_SOURCE` |

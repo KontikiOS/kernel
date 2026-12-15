@@ -187,11 +187,20 @@
   },
   {
    "file": "0020-touchscreen-ft5436-diag.patch",
-   "sha256": "430f69e6799f1bbb05a2a71fce2124b0b4d857756eb0639c1014d06a8b873ede",
+   "sha256": "930332e71a97b810424b081e96ccedcec96a4e94cac12af7a6d366ffcff528f6",
    "groups": [
     "touchscreen-diag"
    ],
-   "source": "kernel-ts-qa qa/ft5436-enxio@f51360f (read-only diagnostic, opt-in by DT property kontiki,ft5436-diag); renumbered from 0016",
+   "source": "kernel-ts-qa qa/ft5436-enxio@f51360f (read-only diagnostic, opt-in by DT property kontiki,ft5436-diag); renumbered from 0016; updated by ts-audit@b8ee16d (QUP hw/gen/clock reads)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0021-touchscreen-ft5436-stockseq-experiment.patch",
+   "sha256": "e84aeb13544f13a9061f9f723e6fb856cfae3df313318f00eac6c66de88d11e0",
+   "groups": [
+    "touchscreen-stockseq"
+   ],
+   "source": "kernel-touchscreen-audit ts-audit@b8ee16d (renumbered from 0017; experimental profile only)",
    "evidence": "OFFLINE"
   }
  ]

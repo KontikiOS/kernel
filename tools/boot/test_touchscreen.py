@@ -39,6 +39,32 @@ class TestTouchscreenArtifacts(unittest.TestCase):
         self.assertIn("touchscreen-size-y = <1404>;", dts)
         self.assertIn('pins = "gpio61", "gpio62", "gpio66", "gpio67";', dts)
 
+    def test_l11_floor_matches_stock_request_and_ft5436_iovcc_min(self):
+        # Stock onyx_tp_regulator_init requests vdd=1.80 V; FT5436 datasheet
+        # IOVCC min is 1.8 V. The mainline RPM driver sends the raw DT min as
+        # UV, so 1.78 V/non-8mV-step is both out of stock and off-grid.
+        dtsi = (BOOT_DIR / "dts" / "kontiki2-regulators.dtsi").read_text()
+        blk = dtsi.split("vreg_l11a_1p8: l11 {")[1].split("};")[0]
+        self.assertIn("regulator-min-microvolt = <1800000>;", blk)
+        self.assertNotIn("regulator-min-microvolt = <1780000>;", blk)
+        self.assertEqual((1800000 - 1504000) % 8000, 0)
+
+    def test_stockseq_variant_is_opt_in_and_stock_ordered(self):
+        raw = (BOOT_DIR / "dts" / "frag-touchscreen-stockseq.dtsi").read_text()
+        dts = "\n".join(l for l in raw.splitlines() if not l.lstrip().startswith(("//", "*", "/*")))
+        self.assertEqual(dts.count("kontiki,pre-power-gpio-high;"), 2)
+        self.assertIn("&ts_vcc", dts)
+        self.assertIn("&ts_vdd", dts)
+        self.assertIn("kontiki,ft5436-stockseq;", dts)
+        # Normal touchscreen fragment must not enable the experiment.
+        base = (BOOT_DIR / "dts" / "frag-touchscreen.dtsi").read_text()
+        self.assertNotIn("kontiki,ft5436-stockseq", base)
+        self.assertNotIn("kontiki,pre-power-gpio-high", base)
+        patch = (BOOT_DIR / "patches" / "0021-touchscreen-ft5436-stockseq-experiment.patch").read_text()
+        self.assertIn("kontiki,pre-power-gpio-high", patch)
+        self.assertIn("GPIOD_OUT_LOW", patch)
+        self.assertIn("GPIOD_OUT_HIGH", patch)
+
     def test_i2c4_pinctrl_matches_stock(self):
         # stock i2c_4_active: gpio14/15 12 mA + pull-up (not the SoC 2 mA / bias-disable default)
         dts = (BOOT_DIR / "dts" / "bus-blsp-i2c4.dtsi").read_text()
@@ -114,7 +140,8 @@ class TestTouchscreenArtifacts(unittest.TestCase):
                        "i2c_transfer", "i2c_smbus"):
             self.assertNotIn(banned, added)
         for req in ("gpiod_get_raw_value_cansleep", "regulator_is_enabled",
-                    "pm_runtime_resume_and_get", "readl(b + 0x404)", "ktime_get_boottime_ns"):
+                    "pm_runtime_resume_and_get", "readl(b + 0x404)", "ktime_get_boottime_ns",
+                    "clk_get_rate", "readl(b + 0x030)"):
             self.assertIn(req, added)
         dts = (BOOT_DIR / "dts" / "frag-touchscreen-diag.dtsi").read_text()
         for req in ("kontiki,ft5436-diag;", "dgl3-supply", "dgl11-supply"):

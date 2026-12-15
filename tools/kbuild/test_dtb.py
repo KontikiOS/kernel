@@ -57,6 +57,18 @@ class TestProfileDtbs(unittest.TestCase):
         self.assertEqual(dt.find(root, 'gpio-keys'), [])
         self.assertEqual(dt.status(dt.find(root, 'mmc@c0c4000')[0]), 'disabled')
 
+    def test_touchscreen_stockseq_properties_only_in_its_profile(self):
+        for n, present in (('diag-touchscreen', False), ('diag-touchscreen-stockseq', True)):
+            root = dt.parse(dt.decompile(self.dtc, self.dtbs[n]))
+            ts = dt.find(root, 'touchscreen@08')[0]
+            self.assertEqual('kontiki,ft5436-stockseq' in ts.props, present, n)
+            for reg in ('regulator-touch-vcc', 'regulator-touch-vdd'):
+                node = dt.find(root, reg)[0]
+                self.assertEqual('kontiki,pre-power-gpio-high' in node.props, present, f'{n}:{reg}')
+            pm = dt.phandle_map(root)
+            l11 = [x for x in root.walk() if x.name == 'l11'][0]
+            self.assertEqual(l11.props['regulator-min-microvolt'], '<0x1b7740>')
+
     def test_integrated_enables_exactly_the_verified_hardware(self):
         root = dt.parse(dt.decompile(self.dtc, self.dtbs['integrated']))
         on = lambda n: any(dt.status(x) == 'okay' for x in dt.find(root, n))

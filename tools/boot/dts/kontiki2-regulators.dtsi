@@ -187,12 +187,16 @@
 		};
 #if defined(KONTIKI2_RAIL_TOUCH) || defined(KONTIKI2_RAIL_EINK)
 		/*
-		 * Stock pm660_l11: 1.78-1.95 V. Touch VDD reference; the E-Ink
-		 * bridge/PMIC vdd1v8 hangs on the same rail (see POWER_RAILS.md),
-		 * so it is never always-on and its constraints must stay shared.
+		 * Stock pm660_l11 LDO range is 1.78-1.95 V, but both users need
+		 * 1.8 V nominal: the stock FT5436 driver requests 1.80 V and the
+		 * FT5436 datasheet lists IOVCC min 1.8 V. The mainline RPM driver
+		 * sends the raw constraint minimum as UV (1.78 V is not even an
+		 * 8 mV LDO step), so keep the floor at 1.80 V (exact step 37).
+		 * Shared with the E-Ink bridge vdd1v8 (floor applies to TOUCH and
+		 * EINK profiles only); never always-on.
 		 */
 		vreg_l11a_1p8: l11 {
-			regulator-min-microvolt = <1780000>;
+			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1950000>;
 			regulator-enable-ramp-delay = <250>;
 		};

@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// EXPERIMENT ONLY: reproduce the stock onyx_tp_hw_init pre-power order for the
+// FT5436. Stock drives RSTN high and both load-switch enables (TLMM 61/62)
+// high BEFORE onyx_tp_power() enables the PMIC rails. The two regulators get
+// their enable GPIO requested high at probe; the touch driver releases the
+// active-low reset pin before regulator_enable(). No effect on normal profiles.
+&ts_vcc {
+	kontiki,pre-power-gpio-high;
+};
+&ts_vdd {
+	kontiki,pre-power-gpio-high;
+};
+&blsp_i2c4 {
+	touchscreen@08 {
+		kontiki,ft5436-stockseq;
+	};
+};

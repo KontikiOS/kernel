@@ -21,19 +21,19 @@ usable kallsyms in this extraction). Static analysis only: nothing here was obse
 | F11 | `client->addr` is the DT `reg = <0x08>`; stock Android binds `fts_ts` at `4-0008` on this unit (`VERIFIED_DEVICE`, hw-discovery) so the chip answers at 0x08 when powered by stock | hw-discovery/docs/hardware/touch.md |
 | F12 | The stock `focaltech@08` node has **no pinctrl**; `cap_touch` (pull-up, 4 mA on 61/62/66/67) is referenced only by the disabled `tsc@24` node | stock DTB lines 9275-9310, 12445 |
 | F13 | Stock I2C4 pin state `i2c_4_active`: 12 mA + pull-up (now matched in the DT) | stock DTB line 12939 |
-| F14 | Mainline `qcom_smd-regulator`: `enable` sends SWEN, and UV only if a voltage was set before; for `l11` (1.78-1.95 V) the core sets the 1.78 V minimum at registration so UV 1.78 V is sent at enable; `get_voltage` returns the cached value | `drivers/regulator/qcom_smd-regulator.c` |
+| F14 | Mainline `qcom_smd-regulator`: `enable` sends SWEN, and UV only if a voltage was set before; the core sends the raw constraint minimum at enable. The original DT floor 1.78 V was off the 8 mV LDO grid and below FT5436 IOVCC min; corrected to 1.80 V in `ts-audit` (see `FT5436_INDEPENDENT_INVESTIGATION.md`) | `drivers/regulator/qcom_smd-regulator.c` |
 
 ## Operation-by-operation
 | Step | Stock | Mainline (this branch) | Status |
 |---|---|---|---|
 | address | 0x08, 7-bit, no change | 0x08 | same |
 | bus | c178000, 100 kHz, pin 12 mA + pull-up | c178000, 100 kHz, 12 mA + pull-up (since d057755) | same |
-| pre-power pins | irq input, rst **high**, switches **high before rails** | rst **low** (asserted) during power-up, switches follow their regulator | **differs** (final state equal after pulse) |
+| pre-power pins | irq input, rst **high**, switches **high before rails** (`onyx_tp_hw_init` drives all three raw 1 before `onyx_tp_power`) | rst left to `ts_default` pull-up/bootloader (driver requests it only **after** rails, with GPIOD_OUT_HIGH), switches follow their regulator | **differs** (prior doc wrongly said mainline holds reset low during power-up; see `FT5436_INDEPENDENT_INVESTIGATION.md`) |
 | IOVCC / vdd (1.8 V) | regulator_enable first | `regulator_enable(iovcc)` first, then 10-100 us | same order |
 | VCC / vcc (3.0 V) | second | second | same |
-| rail voltage request | set 1.8 V / 3.0 V explicitly | l11: 1.78 V (constraint min), l3: 3.0 V | **differs by 20 mV** (in 1.78-1.95 V range) |
-| switch GPIO vs rail | switch driven before regulator is enabled | regulator-fixed: parent first, then switch, 5 ms startup | **differs** |
-| delay after power | none; probe continues (input setup, ms) | 5 ms startup, then immediately reset pulse | unknown effect |
+| rail voltage request | set 1.8 V / 3.0 V explicitly | l11: 1.80 V (fixed from 1.78 V), l3: 3.0 V | now same request; earlier 20 mV difference fixed |
+| switch GPIO vs rail | switch driven **before** regulator enable and re-written after regulator enable | regulator-fixed: parent first, then switch, 5 ms startup | **differs** (isolated by `diag-touchscreen-stockseq`) |
+| delay after power | none; probe continues (input setup, ms) | 5 ms startup per rail (~10 ms), then reset pulse | unknown effect |
 | reset | out 0, 1 ms, out 1, 200 ms | same (`edt_ft5436_reset`) | same |
 | ID read | 0xA3 then **0x9F** | 0xA3 then 0xA4 (**bug fixed in 0019**) | fixed (not the cause of the NACK) |
 | id table | 0x56/0x82, 0x58/0x22, 0x54/0x22 | wrong second pair (fixed in 0019) | fixed |
@@ -58,7 +58,7 @@ usable kallsyms in this extraction). Static analysis only: nothing here was obse
 
 ## Open hypotheses (none proven)
 * H1 The chip is not actually powered/enabled: rails are only observed through the framework (RPM firmware owns l3/l11; never read back). New diagnostic (`0020`) logs raw TLMM 61/62/66/67 and parent l3/l11 state at every stage.
-* H2 Power-up with reset **asserted** (mainline) versus **released** (stock) puts the FT5436 into a state that the later pulse does not recover (e.g. bootloader mode that does not ACK 0x08). Not provable offline; would be the first thing to change in a follow-up (request reset as output high at power-up; stock-like order: switches before rails).
+* H2 (**corrected**) Mainline does not drive reset low during power-up: it requests reset only after the rails are enabled. Stock actively drives reset high and switches 61/62 high before enabling the rails; this pre-power order (not "reset asserted during power") is the untested difference, isolated by experimental profile `diag-touchscreen-stockseq`.
 * H3 The DT `focaltech@08` address is right for the running firmware but the chip needs a longer interval between power-up and the first reset than the framework gives (stock probe spends several ms in input setup first). Weak: reset+wait sweep already covers up to 1.3 s.
 * H4 Missing physical dependency (display/E-Ink FPC power) not described in the stock DT. No evidence either way.
 

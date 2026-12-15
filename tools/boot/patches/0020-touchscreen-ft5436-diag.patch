@@ -8,12 +8,13 @@ probe stage and reset edge, plus QUP I2C status registers after a NACK
 measurements. No bus writes, no delay sweeps.
 
 ---
---- a/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:57:17.744823671 +0100
-+++ b/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:58:04.486990327 +0100
-@@ -24,7 +24,10 @@
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -24,7 +24,11 @@
  #include <linux/input/touchscreen.h>
  #include <linux/irq.h>
  #include <linux/kernel.h>
++#include <linux/clk.h>
 +#include <linux/io.h>
  #include <linux/module.h>
 +#include <linux/platform_device.h>
@@ -21,7 +22,7 @@ measurements. No bus writes, no delay sweeps.
  #include <linux/property.h>
  #include <linux/ratelimit.h>
  #include <linux/regmap.h>
-@@ -113,6 +116,8 @@
+@@ -113,6 +117,8 @@
  	u16 num_y;
  	struct regulator *vcc;
  	struct regulator *iovcc;
@@ -30,7 +31,7 @@ measurements. No bus writes, no delay sweeps.
  
  	struct gpio_desc *reset_gpio;
  	struct gpio_desc *wake_gpio;
-@@ -879,16 +884,80 @@
+@@ -879,16 +885,99 @@
  #define FT5436_PROBE_TRIES		5
  #define FT5436_PROBE_DELAY_MS		200
  
@@ -38,8 +39,11 @@ measurements. No bus writes, no delay sweeps.
 + * Kon-Tiki 2 diagnostic ("kontiki,ft5436-diag" in DT, read-only): timestamped
 + * snapshots of the reset/switch/IRQ pins, the child (ts_vcc/ts_vdd) and parent
 + * (l3/l11) regulator framework state and, after a failed read, the QUP I2C
-+ * status registers. Regulator values are what the framework/RPM driver
-+ * believes (software), never a measurement. Only reads; no bus writes.
++ * status registers plus the core/iface clock rates. Regulator values are what
++ * the framework/RPM driver believes (software), never a measurement. Only
++ * reads; no bus writes. i2c_qup clears the NACK bit in its interrupt before
++ * this dump, so err/i2cstat are post-clear; the -ENXIO errno already came from
++ * the QUP NACK flag path in qup_i2c_wait_for_complete().
 + */
 +#define FT5436_DG_GPIO_BASE	512	/* TLMM chip base observed on device (reset = 578 = 512 + 66) */
 +#define FT5436_DG_QUP_SIZE	0x600
@@ -74,6 +78,8 @@ measurements. No bus writes, no delay sweeps.
 +{
 +	struct device *p = t->client->adapter->dev.parent;
 +	struct resource *res;
++	struct clk *c, *pc;
++	long core_hz = -1, iface_hz = -1;
 +	void __iomem *b;
 +
 +	if (!t->diag || !p || !dev_is_platform(p))
@@ -81,15 +87,29 @@ measurements. No bus writes, no delay sweeps.
 +	res = platform_get_resource(to_platform_device(p), IORESOURCE_MEM, 0);
 +	if (!res || pm_runtime_resume_and_get(p) < 0)	/* clocks must be on before MMIO */
 +		return;
++	c = clk_get(p, "core");
++	if (!IS_ERR(c)) {
++		core_hz = clk_get_rate(c);
++		clk_put(c);
++	}
++	pc = clk_get(p, "iface");
++	if (!IS_ERR(pc)) {
++		iface_hz = clk_get_rate(pc);
++		clk_put(pc);
++	}
 +	b = ioremap(res->start, FT5436_DG_QUP_SIZE);
 +	if (b) {
 +		dev_info(&t->client->dev,
-+			 "ft5436-diag qup %-8s cfg %08x state %08x io %08x oper %08x err %08x erren %08x clk %08x i2cstat %08x\n",
-+			 stage, readl(b + 0x000), readl(b + 0x004), readl(b + 0x008),
-+			 readl(b + 0x018), readl(b + 0x01c), readl(b + 0x020),
-+			 readl(b + 0x400), readl(b + 0x404));
++			 "ft5436-diag qup %-8s hw %08x cfg %08x state %08x io %08x oper %08x err %08x erren %08x clk %08x i2cstat %08x gen %08x\n",
++			 stage, readl(b + 0x030), readl(b + 0x000), readl(b + 0x004),
++			 readl(b + 0x008), readl(b + 0x018), readl(b + 0x01c),
++			 readl(b + 0x020), readl(b + 0x400), readl(b + 0x404),
++			 readl(b + 0x408));
 +		iounmap(b);
 +	}
++	dev_info(&t->client->dev,
++		 "ft5436-diag qup %-8s core_hz=%ld iface_hz=%ld\n",
++		 stage, core_hz, iface_hz);
 +	pm_runtime_mark_last_busy(p);
 +	pm_runtime_put_autosuspend(p);
 +}
@@ -111,7 +131,7 @@ measurements. No bus writes, no delay sweeps.
  	return 0;
  }
  
-@@ -965,6 +1034,9 @@
+@@ -965,6 +1054,9 @@
  		if (error) {
  			dev_warn(dev, "ft5436: read 0x%02x try %d: %d\n",
  				 FT5436_REG_CHIP_ID_LO, tries, error);
@@ -121,7 +141,7 @@ measurements. No bus writes, no delay sweeps.
  			msleep(FT5436_PROBE_DELAY_MS);
  			continue;
  		}
-@@ -993,6 +1065,7 @@
+@@ -993,6 +1085,7 @@
  	if (error || !id_lo || !id_hi) {
  		dev_err(dev, "ft5436: chip not valid after %d tries: %d\n",
  			FT5436_PROBE_TRIES, error ? error : -ENODEV);
@@ -129,7 +149,7 @@ measurements. No bus writes, no delay sweeps.
  		return error ? error : -ENODEV;
  	}
  	dev_info(dev, "ft5436: chip type flags 0x%x\n", type_flags);
-@@ -1353,6 +1426,15 @@
+@@ -1353,6 +1446,15 @@
  	}
  
  	tsdata->max_support_points = chip_data->max_support_points;
@@ -145,7 +165,7 @@ measurements. No bus writes, no delay sweeps.
  
  	tsdata->vcc = devm_regulator_get(&client->dev, "vcc");
  	if (IS_ERR(tsdata->vcc))
-@@ -1368,12 +1450,14 @@
+@@ -1368,12 +1470,14 @@
  		return error;
  	}
  
@@ -160,7 +180,7 @@ measurements. No bus writes, no delay sweeps.
  	/* Delay enabling VCC for > 10us (T_ivd) after IOVCC */
  	usleep_range(10, 100);
  
-@@ -1384,6 +1468,7 @@
+@@ -1384,6 +1488,7 @@
  		return error;
  	}
  
@@ -168,7 +188,7 @@ measurements. No bus writes, no delay sweeps.
  	error = devm_add_action_or_reset(&client->dev,
  					 edt_ft5x06_disable_regulators,
  					 tsdata);
-@@ -1446,6 +1531,7 @@
+@@ -1446,6 +1551,7 @@
  			 desc_to_gpio(tsdata->reset_gpio));
  	else
  		dev_info(&client->dev, "no reset gpio\n");

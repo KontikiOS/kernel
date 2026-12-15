@@ -98,6 +98,13 @@
    "patch_groups": ["touchscreen-diag"],
    "status": "OFFLINE"
   },
+  "touchscreen-stockseq": {
+   "summary": "FT5436 experiment: stock pre-power order (TLMM 61/62 switches and active-low reset released high before the PMIC rails are enabled). Requires touchscreen-diag.",
+   "requires": ["touchscreen-diag"],
+   "patch_groups": ["touchscreen-stockseq"],
+   "dt": ["frag-touchscreen-stockseq"],
+   "status": "OFFLINE"
+  },
   "battery": {
    "owns_nodes": ["battery@4000"],
    "summary": "Monitor-only PM660 fuel gauge + RRADC. The SMB2 charger driver is built only by the charging-monitor feature, in monitor-only mode.",
@@ -233,6 +240,11 @@
    "summary": "experimental-touchscreen + reset-timing diagnostic. No storage.",
    "status": "EXPERIMENTAL",
    "features": ["touchscreen-diag"]
+  },
+  "diag-touchscreen-stockseq": {
+   "summary": "diag-touchscreen + stock pre-power reset/switch sequence (experimental A/B vs diag-touchscreen). No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["touchscreen-stockseq"]
   },
   "experimental-battery": {
    "summary": "peripherals + monitor-only fuel gauge/RRADC. No charger driver, no storage.",
