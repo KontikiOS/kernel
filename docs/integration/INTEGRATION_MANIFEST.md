@@ -5,30 +5,30 @@ image records the same data in `build/<profile>/manifest.json`.
 
 ## Components (merge order into `develop`)
 
-Base: `gpio-bringup` `7a98ac5` (contains `main`). Each merge is `--no-ff`.
+Base: `gpio-bringup` `002b4bb` (contains `main`). Each merge is `--no-ff`.
 
 | # | Branch | Head | Merge commit | Evidence |
 |---|---|---|---|---|
-| 1 | peripherals-bringup | `2c16bf9` | `14c6532` | `VERIFIED_DEVICE` |
-| 2 | battery-bringup | `60b1fce` (was `ef209df`) | `5b7aa20`, then `c1bead0` | `OFFLINE` |
-| 3 | touchscreen-bringup | `f9d5fbc` | `a42ef46` | `OFFLINE` |
-| 4 | storage-bringup | `1d6785c` | `cf6f81d` | `VERIFIED_DEVICE` |
-| 5 | wireless-bringup | `bbbc5bb` | `c2be064` | `OFFLINE` |
-| 6 | audio-bringup | `0a705e2` | `eb7bf0d` | `OFFLINE` |
-| 7 | eink-bringup | `09d114c` (research merge) → `20f2041` (offline stack) | `1fd2eb4`; stack ported in `kernel-integration-eink` (patches `0015`/`0016`, group `eink`) | `OFFLINE` |
+| 1 | peripherals-bringup | `59d19a4` | `f101d70` | `VERIFIED_DEVICE` |
+| 2 | battery-bringup | `037da13` (was `d2008c9`) | `b6dea8b`, then `19a83e5` | `OFFLINE` |
+| 3 | touchscreen-bringup | `b63326e` | `e83584d` | `OFFLINE` |
+| 4 | storage-bringup | `324d238` | `e6e6656` | `VERIFIED_DEVICE` |
+| 5 | wireless-bringup | `bbbc5bb` | `3ea099a` | `OFFLINE` |
+| 6 | audio-bringup | `0a705e2` | `7df40a6` | `OFFLINE` |
+| 7 | eink-bringup | `09d114c` (research merge) → `20f2041` (offline stack) | `41d4e2c`; stack ported in `kernel-integration-eink` (patches `0015`/`0016`, group `eink`) | `OFFLINE` |
 | 8 | charger-bringup | `691d48a` | ported in `kernel-integration-next` (no git merge; patch renumbered `0014`, group `charger-monitor`) | `OFFLINE` |
 | 9 | idle-bringup | `abb77c9` | ported in `kernel-integration-next` (no kernel patch; `frag-idle-safe`) | `OFFLINE` |
 
-The battery branch gained the M8 review fixes (`60b1fce`: fuel-gauge status sign, temperature
+The battery branch gained the M8 review fixes (`037da13`: fuel-gauge status sign, temperature
 and SoC math, `device-chemistry`, RRADC/NDJSON diagnostics) after the first merge; they were
 merged as a second commit. The patch, `frag-battery.dtsi`, `test_battery.py` and
 `battery-diag.sh` carry them; the `series.json` hash was updated.
 
-**Next integration (`kernel-integration-next`, from `develop` `586d616`):** `charger-bringup`
+**Next integration (`kernel-integration-next`, from `develop` `9bf64b9`):** `charger-bringup`
 `691d48a` and `idle-bringup` `abb77c9` were ported through
 [ADDING_DRIVERS.md](ADDING_DRIVERS.md) instead of merged, because both branches carry standalone
 board DTS files that the unified tree deliberately replaced. The charger patch thus lands as
-`0014` on top of the battery review fixes (`60b1fce`, already in `develop` as patch `0006` +
+`0014` on top of the battery review fixes (`037da13`, already in `develop` as patch `0006` +
 `frag-battery` with `device-chemistry`); its Kconfig/binding/driver hunks applied unchanged.
 Deliberately **not** carried over: the active-charging DTS/config (active control stays compiled
 out in every profile — `CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL` is policy-forbidden and no
@@ -61,7 +61,7 @@ states stay unreachable; no `wakeup-source` anywhere, per policy). New profiles:
 
 ## Release build
 
-`python3 tools/kbuild/kbuild.py release integrated --force` on a clean tree (`develop` `48c83b0`,
+`python3 tools/kbuild/kbuild.py release integrated --force` on a clean tree (`develop` `9ee3cb1`,
 `dirty: false`; full offline gate 94 tests, 0 skipped) produced
 `build/integrated/boot/kontiki2-integrated.img`, sha256
 `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f`.
@@ -90,7 +90,7 @@ the verified combined image. None of the new images has been run on hardware.
 
 ## kernel-integration-eink builds (offline only, no device)
 
-`eink-bringup@20f2041` was ported onto `kernel-integration-next@6343e1f` through
+`eink-bringup@20f2041` was ported onto `kernel-integration-next@e312eaa` through
 [ADDING_DRIVERS.md](ADDING_DRIVERS.md) (no git merge of the bring-up branch; the source
 branch is untouched for the parallel audit). Resolutions specific to this port:
 
@@ -145,7 +145,7 @@ in the image). Rebuilding `integrated` here again reproduced
 the hardware-verified combined image did not regress. No image was run on hardware.
 
 ## kernel-overnight (integration/overnight-all) builds (offline only, no device)
-Base `kernel-integration-eink@4b5d590` + eink-audit `53d8c56 58769df fffc40a 2b9fa59 6b938d1` + dvfs `2ef8fd8` + ts-qa `b521173` (final-state files). Patch renumbering: audit 0014/0015/0016 -> **0015/0016/0017**; dvfs 0015 -> **0018**; ts-qa 0015/0016 -> **0019/0020**. Series 0000-0020, sha256 verified.
+Base `kernel-integration-eink@68d1d38` + eink-audit `53d8c56 58769df fffc40a 2b9fa59 6b938d1` + dvfs `2ef8fd8` + ts-qa `b521173` (final-state files). Patch renumbering: audit 0014/0015/0016 -> **0015/0016/0017**; dvfs 0015 -> **0018**; ts-qa 0015/0016 -> **0019/0020**. Series 0000-0020, sha256 verified.
 All profiles built with `kbuild build --force -j2` under a 2-slot build lock; all gates passed (static-lint, final-config, vmlinux-symbols, dtb, dt-config-pairing, boot-image). Full offline gate: 158 tests, 0 failed, 0 skipped. `experimental-dvfs-active` refuses to build (BLOCKED, by design).
 `integrated` = `2059c73d…bf40f` (bit-identical to the hardware-verified image).
 | Profile | sha256 |
@@ -167,7 +167,7 @@ All profiles built with `kbuild build --force -j2` under a 2-slot build lock; al
 | `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` |
 Independent review: no Critical/High findings; follow-ups applied (hv= cmdline forbidden, stale patch numbers, diag summary). The FT5436 ENXIO is NOT fixed by anything on this branch.
 
-## Addendum (independent branch): suspend research (`kernel-suspend-research` from `4b5d590`)
+## Addendum (independent branch): suspend research (`kernel-suspend-research` from `68d1d38`)
 
 Offline-only (no hardware used, no suspend activated). `CONFIG_SUSPEND`
 and `CONFIG_HIBERNATION` joined `CONFIG_PM_AUTOSLEEP` in the global
@@ -188,7 +188,7 @@ Rebuilds (`kbuild.py build --force`, all gates pass):
 No image was run on hardware.
 
 ## Stage A checkpoint (integration/final-consolidation, tag `stage-a-checkpoint`)
-Base `integration/overnight-all@91ad338` + ts-audit `b8ee16d` (logical group: l11 floor, diag v2, stockseq 0021, investigation doc; earlier ts-qa group was already in) + suspend-research `fdc8573 055592f 2889a72` + qa-framework `0cb902b 059aa7f 9a7ca5b`. Offline only, no device.
+Base `integration/overnight-all@3989de7` + ts-audit `b8ee16d` (logical group: l11 floor, diag v2, stockseq 0021, investigation doc; earlier ts-qa group was already in) + suspend-research `fdc8573 055592f 2889a72` + qa-framework `0cb902b 059aa7f 9a7ca5b`. Offline only, no device.
 Renumbering: ts-audit 0017 -> **0021** (0016 -> 0020 was already done; 0020 content replaced by the ts-audit version). Series 0000-0021, sha256 verified.
 Conflict resolutions: `FT5436_STOCK_VS_MAINLINE.md`, `POWER_RAILS.md`, `INTEGRATION_MANIFEST.md`, `SUBSYSTEM_STATUS.md`; `profiles.json` features/profiles added by hand.
 Integration fixes found while merging (not in the source branches):
@@ -196,7 +196,7 @@ Integration fixes found while merging (not in the source branches):
 * `qa.profile_info`: `Plan.cmdline_extra` is a property, the call raised and was swallowed by `except Exception`, silently dropping all profile info (fallback). Now only ImportError falls back; the policy `CONFIG_X=y` strings are parsed correctly.
 * `qa_profiles.json` lacked `diag-touchscreen`, `diag-touchscreen-stockseq`, `experimental-dvfs-ro`; added as SUPERVISED_EXPERIMENTAL. New tests pin the overlay to the real kbuild profile list and forbid risky features in SAFE_READONLY.
 Invariants checked: l11 floor 1.80 V applies only where `KONTIKI2_RAIL_TOUCH`/`EINK` is defined (touchscreen, diag-touchscreen*, experimental-eink); `integrated`, `peripherals`, `idle-safe`, `eink-probe`, `base` are bit-identical to before. `touchscreen-stockseq` only in `diag-touchscreen-stockseq` (DTB test). No profile resolves CONFIG_SUSPEND/HIBERNATION/PM_SLEEP (test). Full offline gate: 191 tests, 0 failed, 0 skipped.
-| Profile | sha256 | vs 91ad338 |
+| Profile | sha256 | vs 3989de7 |
 |---|---|---|
 | `integrated` | `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` | identical (hardware-verified) |
 | `diag-touchscreen` | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | **superseded / unsafe to boot** |
@@ -230,10 +230,10 @@ The Stage A images in the table above that include `emmc-ro` are only `integrate
 ## Audit freeze
 
 Worktree `kernel-final`, branch `integration/final-consolidation`, frozen at
-local tag `final-consolidation-audit-freeze`. Source baseline `dc438bc`; audit
-ports in `6673bdc`, identifier cleanup in `faa3685`. Per-profile build manifests
+local tag `final-consolidation-audit-freeze`. Source baseline `56f2175`; audit
+ports in `af4c89a`, identifier cleanup in `19db178`. Per-profile build manifests
 and `SHA256SUMS` are in `build/<profile>/`; the builds record clean source
-`faa36854f24c8a2573c3363652e95d65032f9eed`.
+`19db178a2dda044d58f6fc9f5f6d41a1bf6b3fe7`.
 
 - `ts-audit@a786c59`: source patches 0016–0019 mapped to 0020–0023; all four
   patch payloads retained. The enhanced probe assigns `tsdata->client` once,

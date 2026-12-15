@@ -1,9 +1,9 @@
 {
  "schema": 1,
- "comment": "Provenance of every component merged into develop (586d616), plus the charger/idle components ported into kernel-integration-next on top of it and the E-Ink stack ported into kernel-integration-eink on top of that, via docs/integration/ADDING_DRIVERS.md (no git merge of the bring-up branches: patches renumbered, standalone DTS replaced by frag-*, new profiles). kernel-overnight (integration/overnight-all) then ports the independent E-Ink audit (eink-audit@6b938d1), the DVFS read-only diagnostic (dvfs-bringup@2ef8fd8) and the FT5436 QA work (ts-qa@b521173) on top of kernel-integration-eink@4b5d590. integration/final-consolidation (kernel-final) then ports ts-audit b8ee16d, kernel-suspend-research 2889a72, kernel-qa-framework 9a7ca5b and kernel-storage-audit 2b0ff2f on top of integration/overnight-all@91ad338.",
+ "comment": "Provenance of every component merged into develop (9bf64b9), plus the charger/idle components ported into kernel-integration-next on top of it and the E-Ink stack ported into kernel-integration-eink on top of that, via docs/integration/ADDING_DRIVERS.md (no git merge of the bring-up branches: patches renumbered, standalone DTS replaced by frag-*, new profiles). kernel-overnight (integration/overnight-all) then ports the independent E-Ink audit (eink-audit@6b938d1), the DVFS read-only diagnostic (dvfs-bringup@2ef8fd8) and the FT5436 QA work (ts-qa@b521173) on top of kernel-integration-eink@68d1d38. integration/final-consolidation (kernel-final) then ports ts-audit b8ee16d, kernel-suspend-research 2889a72, kernel-qa-framework 9a7ca5b and kernel-storage-audit 2b0ff2f on top of integration/overnight-all@3989de7.",
  "base": {
   "branch": "gpio-bringup",
-  "head": "7a98ac551abfe33d18c8e3e17489d390bf80601b",
+  "head": "002b4bbc391fd54615c813a51ed640c857fab1a6",
   "main": "3da17d03182154a709fd39f6fadf3eccd3e98f6c"
  },
  "not_integrated": [],
@@ -11,8 +11,8 @@
   {
    "component": "gpio-bringup",
    "branch": "gpio-bringup",
-   "head": "7a98ac551abfe33d18c8e3e17489d390bf80601b",
-   "expected_head": "7a98ac5",
+   "head": "002b4bbc391fd54615c813a51ed640c857fab1a6",
+   "expected_head": "002b4bb",
    "delivers": [
     "M4 TLMM <8 4>",
     "SW_LID",
@@ -26,53 +26,53 @@
   {
    "component": "peripherals-bringup",
    "branch": "peripherals-bringup",
-   "head": "2c16bf97d5da4667528324ddc6872590e0886c65",
-   "expected_head": "2c16bf9",
+   "head": "59d19a41e25cea6b32d3ea4ffe3d4a7747dd43db",
+   "expected_head": "59d19a4",
    "delivers": [
     "Power/Back keys",
     "PM660L LPG LED",
     "LM3630A frontlight 12.5 mA"
    ],
    "evidence": "VERIFIED_DEVICE",
-   "merge_commit": "14c653248667231a71fa91cdb9dd578ac08626da"
+   "merge_commit": "f101d7095bb84419d80bbe5ae4486ccde6098c6b"
   },
   {
    "component": "storage-bringup",
    "branch": "storage-bringup",
-   "head": "1d6785c209bf41bfa3d1ee332dfdc8122c42815e",
-   "expected_head": "1d6785c",
+   "head": "324d23869ddbc984d2267ccade5d95a6389aede5",
+   "expected_head": "324d238",
    "delivers": [
     "eMMC HS400",
     "MMC_RO_GUARD_LOCKED"
    ],
    "evidence": "VERIFIED_DEVICE",
-   "merge_commit": "cf6f81ddc003f9a38662dd1cb66507fa3301248e"
+   "merge_commit": "e6e66569c1dfb53a60c5547e902ff7bb1e819ec3"
   },
   {
    "component": "touchscreen-bringup",
    "branch": "touchscreen-bringup",
-   "head": "f9d5fbc16cbb40244f9df15154d5dcd7bf1796cd",
-   "expected_head": "f9d5fbc",
+   "head": "b63326e1d2f4284a49373d91b19cb8baf01c633b",
+   "expected_head": "b63326e",
    "delivers": [
     "FT5436 FT5436-specific init",
     "qa/ft5436-enxio@b521173 (ts-qa): stock i2c_4 pinctrl 12 mA+pull-up, chip-id regs 0xA3/0x9F + stock table (patch 0019), read-only power/reset/QUP diagnostic (patch 0020, profile diag-touchscreen)",
     "ts-audit@b8ee16d: pm660_l11 floor 1.80 V, diag v2 (QUP clocks/hw), stockseq experiment (patch 0021, profile diag-touchscreen-stockseq)"
    ],
    "evidence": "DEVICE-FAIL: probe NACKs every transfer (ENXIO -6) in 4 device runs; chip-id/diag changes are offline and do NOT fix it",
-   "merge_commit": "a42ef46c159f031560805d4a5036e8e55b6be7af"
+   "merge_commit": "e83584d9248fbceb3cc970583d806e6efecd6da5"
   },
   {
    "component": "battery-bringup",
    "branch": "battery-bringup",
-   "head": "60b1fce8cec6f5f9437cdf6b883c5896f1802ba3",
-   "expected_head": "60b1fce",
+   "head": "037da13450333f0a921104afcb3df34f11380a8b",
+   "expected_head": "037da13",
    "delivers": [
     "monitor-only PM660 FG",
     "RRADC"
    ],
    "evidence": "OFFLINE",
-   "merge_commit": "5b7aa20934afa9b866eb5a8dd98caf2aac228a7a",
-   "followup_merge_commit": "c1bead06c7eb8c9411871e4097acb1547b31e4b5"
+   "merge_commit": "b6dea8bce8a4cab389695166582a05fe71872eb7",
+   "followup_merge_commit": "19a83e5a0501a8c40a89423654d450cd40540fd6"
   },
   {
    "component": "wireless-bringup",
@@ -84,7 +84,7 @@
     "Bluetooth"
    ],
    "evidence": "OFFLINE",
-   "merge_commit": "c2be06454ca71089935af4306b0ec662d78a4612"
+   "merge_commit": "3ea099a68045bd30aed97852dbcb96745ce36d96"
   },
   {
    "component": "audio-bringup",
@@ -97,14 +97,14 @@
     "AW88194"
    ],
    "evidence": "OFFLINE",
-   "merge_commit": "eb7bf0d22140ce8de96489e93d58c5b3c583ae16"
+   "merge_commit": "7df40a60e631328ea42a942c14535a2f4f7d36a6"
   },
   {
    "component": "eink-bringup",
    "branch": "eink-bringup",
    "head": "20f20416183591df1494474bc7493c2a482f8b27",
    "expected_head": "20f2041",
-   "base": "develop@586d616 (research-only merge 1fd2eb4 superseded by the offline stack on this branch)",
+   "base": "develop@9bf64b9 (research-only merge 41d4e2c superseded by the offline stack on this branch)",
    "delivers": [
     "panel-onyx-k2-link DRM driver (patch 0015 after renumbering, audit-hardened, group eink)",
     "DSI GRB-swap opt-in (patch 0016)",
@@ -119,14 +119,14 @@
    ],
    "evidence": "OFFLINE",
    "merge_commit": null,
-   "integration": "ported in kernel-integration-eink on kernel-integration-next@6343e1f (patches renumbered 0014->0015, 0015->0016 to follow charger 0014; profiles experimental-eink + stage-0 eink-probe; NOT in integrated); overnight: audit commits 53d8c56 58769df fffc40a 2b9fa59 6b938d1 cherry-picked (audit 0014/0015/0016 -> 0015/0016/0017)"
+   "integration": "ported in kernel-integration-eink on kernel-integration-next@e312eaa (patches renumbered 0014->0015, 0015->0016 to follow charger 0014; profiles experimental-eink + stage-0 eink-probe; NOT in integrated); overnight: audit commits 53d8c56 58769df fffc40a 2b9fa59 6b938d1 cherry-picked (audit 0014/0015/0016 -> 0015/0016/0017)"
   },
   {
    "component": "charger-bringup",
    "branch": "charger-bringup",
    "head": "691d48a5519750cc7790274ad9d3bea62d9d367d",
    "expected_head": "691d48a",
-   "base": "battery-bringup@ef209df (integrated here on battery-bringup@60b1fce review fixes)",
+   "base": "battery-bringup@d2008c9 (integrated here on battery-bringup@037da13 review fixes)",
    "delivers": [
     "monitor-only SMB2 charger (patch 0014, group charger-monitor)",
     "charger.config (ACTIVE_EXPERIMENTAL unset)",
@@ -164,7 +164,7 @@
    "branch": "dvfs-bringup",
    "head": "2ef8fd8",
    "expected_head": "2ef8fd8",
-   "base": "kernel-integration-next@6343e1f81bb2ec0851ff53fee80ffc31a06f3c59",
+   "base": "kernel-integration-next@e312eaa552abfcb12e322a42e690c3d5955dd804",
    "delivers": [
     "M5 Stage 2 OSM/CPRh research (docs/milestones/M5-stage2-dvfs.md)",
     "read-only OSM/CPRh/PLL diagnostic (patch 0018 after renumbering, group dvfs-ro)",
@@ -184,7 +184,7 @@
    "branch": "qa/ft5436-enxio",
    "head": "b521173",
    "expected_head": "b521173",
-   "base": "kernel-integration-next@6343e1f",
+   "base": "kernel-integration-next@e312eaa",
    "delivers": [
     "patch 0019 (chip-id), patch 0020 (diag), bus-blsp-i2c4 pinctrl, diag-touchscreen profile, FT5436_* analysis docs",
     "ts-audit@b8ee16d: pm660_l11 floor 1.80 V, diag v2 (QUP clocks/hw), stockseq experiment (patch 0021, profile diag-touchscreen-stockseq)"
@@ -201,7 +201,7 @@
    "branch": "ts-audit",
    "head": "a786c59",
    "expected_head": "a786c59",
-   "base": "kernel-integration-next@6343e1f",
+   "base": "kernel-integration-next@e312eaa",
    "delivers": [
     "l11 floor 1.80 V",
     "patch 0020 updated (enhanced diagnostic; client initialized before pre-iovcc)",
@@ -215,14 +215,14 @@
    ],
    "evidence": "VERIFIED_OFFLINE (18 rebuilt profiles; no candidate booted)",
    "merge_commit": null,
-   "integration": "final-state files in kernel-final; b8ee16d followed by a786c59a0c9fda66c2868ca9be3c2eb203f42b8d, ported at 6673bdc"
+   "integration": "final-state files in kernel-final; b8ee16d followed by a786c59a0c9fda66c2868ca9be3c2eb203f42b8d, ported at af4c89a"
   },
   {
    "component": "suspend-research",
    "branch": "kernel-suspend-research",
    "head": "2889a72",
    "expected_head": "2889a72",
-   "base": "kernel-integration-eink@4b5d590",
+   "base": "kernel-integration-eink@68d1d38",
    "delivers": [
     "CONFIG_SUSPEND/HIBERNATION forbidden",
     "wireless.config suspend off",
@@ -241,7 +241,7 @@
    "branch": "kernel-qa-framework",
    "head": "9a7ca5b",
    "expected_head": "9a7ca5b",
-   "base": "kernel-integration-eink@4b5d590",
+   "base": "kernel-integration-eink@68d1d38",
    "delivers": [
     "tools/qa orchestrator, fixtures, tests"
    ],
@@ -263,14 +263,14 @@
    "not_delivered": [],
    "evidence": "VERIFIED_OFFLINE (mocks and subprocess argv capture only)",
    "merge_commit": null,
-   "integration": "2a3ea0f6b88179275d2d1ae98d405056f22d85be ported at 6673bdc; retained qa_checks.py rename and profile overlay; operator/local serial and synthetic fixtures at faa3685"
+   "integration": "2a3ea0f6b88179275d2d1ae98d405056f22d85be ported at af4c89a; retained qa_checks.py rename and profile overlay; operator/local serial and synthetic fixtures at 19db178"
   },
   {
    "component": "storage-audit",
    "branch": "kernel-storage-audit",
    "head": "2b0ff2f",
    "expected_head": "2b0ff2f",
-   "base": "kernel-integration-eink@4b5d590",
+   "base": "kernel-integration-eink@68d1d38",
    "delivers": [
     "patch 0004 CMD44/CMD6 hardening",
     "extended QEMU adversary",

@@ -1,6 +1,6 @@
 # KontikiOS — Independent Storage & Recovery Safety Audit: eMMC Read-Only Guard
 
-Audit branch: `kernel-storage-audit`, based on `kernel-integration-eink@4b5d590`.
+Audit branch: `kernel-storage-audit`, based on `kernel-integration-eink@68d1d38`.
 Audit date: 2026-12-15. **Offline only.** No physical device was used, no
 EDL/ADB/fastboot command was run, no real block device was written, and the
 read-only guard was never disabled. Private EDL dumps were not opened; the
@@ -15,7 +15,7 @@ Sources audited:
   `drivers/mmc/host/{sdhci,sdhci-msm,cqhci-core}.c`, `include/linux/mmc/*`).
 - Build policy: `integration/profiles.json`, `tools/kbuild/{checks,profiles,patchset}.py`,
   `tools/kbuild/test_static.py`, config fragments in `tools/boot/*.config`.
-- `storage-bringup@1d6785c` (origin of the guard), `docs/milestones/M5-emmc-ro.md`.
+- `storage-bringup@324d238` (origin of the guard), `docs/milestones/M5-emmc-ro.md`.
 - Device evidence from earlier runs only: M5 storage-ro boot (2026-12-14) and
   `qa-evidence/integrated/run1-20261214T201007Z/` (integrated profile).
 - `kontikios@f4dfe74` storage docs and `konctl` sources; `kontikios-installer`
