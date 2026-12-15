@@ -1,0 +1,1369 @@
+{
+ "generated": "2026-12-15T16:56:29+0100",
+ "active_build_roots": [],
+ "entries": [
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight",
+   "category": "UNKNOWN",
+   "alloc_gib": 29.308,
+   "apparent_gib": 25.922,
+   "files": 1534365,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 29.307,
+   "apparent_gib": 25.921,
+   "files": 1534144,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next",
+   "category": "UNKNOWN",
+   "alloc_gib": 15.425,
+   "apparent_gib": 13.638,
+   "files": 809738,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 15.423,
+   "apparent_gib": 13.637,
+   "files": 809550,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink",
+   "category": "UNKNOWN",
+   "alloc_gib": 15.422,
+   "apparent_gib": 13.636,
+   "files": 809543,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 15.42,
+   "apparent_gib": 13.635,
+   "files": 809339,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel",
+   "category": "UNKNOWN",
+   "alloc_gib": 13.261,
+   "apparent_gib": 14.065,
+   "files": 356800,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 13.25,
+   "apparent_gib": 14.06,
+   "files": 354723,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 10.115,
+   "apparent_gib": 8.931,
+   "files": 536336,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 10.113,
+   "apparent_gib": 8.93,
+   "files": 536131,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration",
+   "category": "UNKNOWN",
+   "alloc_gib": 8.025,
+   "apparent_gib": 7.056,
+   "files": 438264,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 8.024,
+   "apparent_gib": 7.055,
+   "files": 438091,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/tmp/opencode/kontikios-build-cache",
+   "category": "UNKNOWN",
+   "alloc_gib": 7.966,
+   "apparent_gib": 28.994,
+   "files": 1824300,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-dvfs-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 6.632,
+   "apparent_gib": 5.847,
+   "files": 355492,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-dvfs-bringup/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 6.63,
+   "apparent_gib": 5.846,
+   "files": 355296,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 4.901,
+   "apparent_gib": 4.316,
+   "files": 265065,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 4.9,
+   "apparent_gib": 4.315,
+   "files": 265067,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-bringup/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 4.9,
+   "apparent_gib": 4.315,
+   "files": 264879,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-audit/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 4.899,
+   "apparent_gib": 4.314,
+   "files": 264879,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/eink-work",
+   "category": "UNKNOWN",
+   "alloc_gib": 4.14,
+   "apparent_gib": 3.925,
+   "files": 96966,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ts-qa",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.476,
+   "apparent_gib": 3.076,
+   "files": 181273,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ts-qa/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.474,
+   "apparent_gib": 3.075,
+   "files": 181092,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-opus-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.343,
+   "apparent_gib": 26.321,
+   "files": 1652006,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-opus-audit/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.34,
+   "apparent_gib": 26.319,
+   "files": 1651604,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-qa-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.138,
+   "apparent_gib": 2.753,
+   "files": 174302,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-native",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.137,
+   "apparent_gib": 2.753,
+   "files": 174152,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-storage-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.137,
+   "apparent_gib": 2.753,
+   "files": 174154,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-native/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.136,
+   "apparent_gib": 2.752,
+   "files": 173947,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-qa-audit/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.136,
+   "apparent_gib": 2.752,
+   "files": 173948,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-storage-audit/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 3.136,
+   "apparent_gib": 2.752,
+   "files": 173948,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-audio-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.769,
+   "apparent_gib": 2.557,
+   "files": 96352,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-audio-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 2.768,
+   "apparent_gib": 2.556,
+   "files": 96290,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/system.img",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.739,
+   "apparent_gib": 3.0,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/system.new.dat",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.739,
+   "apparent_gib": 2.739,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-storage-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.094,
+   "apparent_gib": 1.879,
+   "files": 98041,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-storage-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 2.093,
+   "apparent_gib": 1.879,
+   "files": 97991,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.07,
+   "apparent_gib": 1.855,
+   "files": 97764,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 2.069,
+   "apparent_gib": 1.855,
+   "files": 97692,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-peripherals-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.062,
+   "apparent_gib": 1.847,
+   "files": 97872,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-peripherals-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 2.062,
+   "apparent_gib": 1.847,
+   "files": 97799,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-battery-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 2.037,
+   "apparent_gib": 1.83,
+   "files": 94080,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-battery-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 2.036,
+   "apparent_gib": 1.829,
+   "files": 94007,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-wireless-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.919,
+   "apparent_gib": 1.707,
+   "files": 96793,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-wireless-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 1.918,
+   "apparent_gib": 1.707,
+   "files": 96742,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-build-optimization",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.852,
+   "apparent_gib": 1.651,
+   "files": 93034,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-build-optimization/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.849,
+   "apparent_gib": 1.649,
+   "files": 92625,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/update.zip",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.8,
+   "apparent_gib": 1.8,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-charger-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.749,
+   "apparent_gib": 1.549,
+   "files": 91374,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-charger-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 1.749,
+   "apparent_gib": 1.548,
+   "files": 91292,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-independent",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.746,
+   "apparent_gib": 1.545,
+   "files": 90846,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-independent/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.744,
+   "apparent_gib": 1.544,
+   "files": 90549,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-idle-bringup",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.74,
+   "apparent_gib": 1.54,
+   "files": 90685,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-idle-bringup/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 1.739,
+   "apparent_gib": 1.539,
+   "files": 90556,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kontikios-sdk",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.577,
+   "apparent_gib": 1.714,
+   "files": 10857,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/system.new.dat.br",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.568,
+   "apparent_gib": 1.568,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-build-optimization/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-dvfs-bringup/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-dvfs-bringup/build/experimental-dvfs-ro/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-dvfs-bringup/build/integrated/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-audit/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-audit/build/experimental-eink/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-bringup/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-bringup/build/experimental-eink/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-opus-audit/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-eink-opus-audit/build/experimental-eink/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-independent/build/diag-touchscreen-qup/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ft5436-native/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration/build/integrated/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration/build/scratch/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/charging-monitor/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/eink-probe/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/experimental-eink/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/experimental-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/experimental-wireless/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/idle-safe/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-eink/build/integrated/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/charging-monitor/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/experimental-audio/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/experimental-battery/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/experimental-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/experimental-wireless/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/idle-safe/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-integration-next/build/integrated/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/base/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/charging-monitor/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/diag-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/eink-probe/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-audio/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-battery/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-dvfs-ro/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-eink/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/experimental-wireless/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/idle-safe/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86670,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/integrated/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/peripherals/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/recovery/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-overnight/build/storage-ro/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-qa-audit/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-storage-audit/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build/cache/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build/diag-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build/diag-touchscreen-l11/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build/diag-touchscreen-l11-stockseq/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-touchscreen-audit/build/diag-touchscreen-stockseq/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ts-qa/build/diag-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-ts-qa/build/experimental-touchscreen/linux-6.12",
+   "category": "REPRODUCIBLE",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "extracted linux tarball copy",
+   "level": "breakdown"
+  },
+  {
+   "path": "/tmp/opencode/srclink-test",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86668,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/eink-work",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/linux-pristine-ref",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.567,
+   "apparent_gib": 1.375,
+   "files": 86669,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/applytest",
+   "category": "UNKNOWN",
+   "alloc_gib": 1.255,
+   "apparent_gib": 1.118,
+   "files": 62501,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kontikios-linux-hal",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.755,
+   "apparent_gib": 0.833,
+   "files": 4404,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-final",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.682,
+   "apparent_gib": 0.683,
+   "files": 700,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel-final/build",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.679,
+   "apparent_gib": 0.681,
+   "files": 305,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/vendor.img",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.623,
+   "apparent_gib": 0.781,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/vendor.new.dat",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.623,
+   "apparent_gib": 0.623,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/stock.asm",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.332,
+   "apparent_gib": 0.332,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/all.asm",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.311,
+   "apparent_gib": 0.311,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/vendor.new.dat.br",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.218,
+   "apparent_gib": 0.218,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/final",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.172,
+   "apparent_gib": 0.164,
+   "files": 3684,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/words.bin",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.159,
+   "apparent_gib": 0.159,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/sdk-t",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.12,
+   "apparent_gib": 0.172,
+   "files": 940,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/sdk-a",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.098,
+   "apparent_gib": 0.126,
+   "files": 766,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/sdk-b",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.098,
+   "apparent_gib": 0.126,
+   "files": 766,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/venv",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.089,
+   "apparent_gib": 0.086,
+   "files": 1292,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kontikios-installer",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.056,
+   "apparent_gib": 0.063,
+   "files": 555,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/qa-evidence",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.048,
+   "apparent_gib": 0.047,
+   "files": 99,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/hw-discovery",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.047,
+   "apparent_gib": 0.047,
+   "files": 447,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/fts-probe",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.039,
+   "apparent_gib": 0.039,
+   "files": 7,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/vmlinux.elf",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.039,
+   "apparent_gib": 0.039,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kontikios",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.036,
+   "apparent_gib": 0.035,
+   "files": 943,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/hw-discovery/artifacts",
+   "category": "PROTECTED",
+   "alloc_gib": 0.034,
+   "apparent_gib": 0.034,
+   "files": 8,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/stock",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.033,
+   "apparent_gib": 0.033,
+   "files": 7,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/stock.elf",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.033,
+   "apparent_gib": 0.033,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/stock2.elf",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.033,
+   "apparent_gib": 0.033,
+   "files": 1,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/ts-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.031,
+   "apparent_gib": 0.031,
+   "files": 94,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/opus-audit",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.012,
+   "apparent_gib": 0.011,
+   "files": 75,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/code/KontikiOS/kernel/.git",
+   "category": "PROTECTED",
+   "alloc_gib": 0.01,
+   "apparent_gib": 0.005,
+   "files": 2012,
+   "note": "breakdown",
+   "level": "breakdown"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/epdtest",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.007,
+   "apparent_gib": 0.007,
+   "files": 13,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/ccache-dist",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.006,
+   "apparent_gib": 0.006,
+   "files": 16,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/ir",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.006,
+   "apparent_gib": 0.006,
+   "files": 24,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/trixie-ssh-cpio.cxwgq1",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.006,
+   "apparent_gib": 0.006,
+   "files": 20,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/kontikios-integration-validation",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.005,
+   "apparent_gib": 0.005,
+   "files": 46,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/tmp/opencode/qa-freeze.70LWLQ",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.005,
+   "apparent_gib": 0.005,
+   "files": 24,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/eink-obj",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.005,
+   "apparent_gib": 0.005,
+   "files": 4708,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/linux-build",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.005,
+   "apparent_gib": 0.004,
+   "files": 4682,
+   "note": "",
+   "level": "top"
+  },
+  {
+   "path": "/home/pestix/tmp/opencode/k2-dtc-build",
+   "category": "UNKNOWN",
+   "alloc_gib": 0.002,
+   "apparent_gib": 0.002,
+   "files": 4495,
+   "note": "",
+   "level": "top"
+  }
+ ],
+ "totals_gib_note": "top-level entries only; breakdown rows overlap and hardlinks are deduped per entry scan",
+ "category_totals_gib": {
+  "UNKNOWN": 177.48
+ }
+}

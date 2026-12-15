@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 KontikiOS contributors
+"""SSD inventory: allocated (not apparent) bytes, hardlink-deduped, categorized.
+
+  python3 inventory.py [--json ARTIFACT_INVENTORY.json] [--md ARTIFACT_INVENTORY.md]
+
+Categories: PROTECTED (unique/recovery), ACTIVE (used by a running process),
+REPRODUCIBLE (rebuildable from pinned inputs), DUPLICATE (proven copies),
+DISPOSABLE (safe temp), UNKNOWN (conservative default). Classification is by path
+shape only; anything ambiguous stays UNKNOWN and is never auto-deleted.
+"""
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+WS = Path('/home/pestix/code/KontikiOS')
+MIN_REPORT = 5 << 20
+
+
+def active_roots():
+    roots = []
+    for p in Path('/proc').glob('[0-9]*/cmdline'):
+        try:
+            cmd = p.read_bytes().replace(b'\0', b' ').decode(errors='ignore')
+        except OSError:
+            continue
+        if 'kbuild.py build' in cmd or 'make -C' in cmd and 'linux-' in cmd:
+            for tok in cmd.split():
+                if tok.startswith('/') and 'KontikiOS' in tok:
+                    roots.append(tok.split('/build/')[0] + '/build')
+    return sorted(set(roots))
+
+
+class Scanner:
+    def __init__(self):
+        self.seen_inodes = set()
+
+    def scan(self, path):
+        """(alloc_bytes, apparent_bytes, files) with hardlinks counted once."""
+        alloc = app = files = 0
+        path = str(path)
+        if os.path.isfile(path):
+            try:
+                st = os.lstat(path)
+            except OSError:
+                return 0, 0, 0
+            self.seen_inodes.add((st.st_dev, st.st_ino))
+            return st.st_blocks * 512, st.st_size, 1
+        for root, _ds, fs in os.walk(path):
+            for f in fs:
+                fp = os.path.join(root, f)
+                try:
+                    st = os.lstat(fp)
+                except OSError:
+                    continue
+                files += 1
+                app += st.st_size
+                key = (st.st_dev, st.st_ino)
+                if st.st_nlink > 1 and key in self.seen_inodes:
+                    continue
+                self.seen_inodes.add(key)
+                alloc += st.st_blocks * 512
+        return alloc, app, files
+
+
+def classify(path, active):
+    p = str(path)
+    name = Path(p).name
+    if any(p.startswith(a) for a in active):
+        return 'ACTIVE'
+    if name == '.git' or '/.git' in p or p.endswith('/artifacts') or '/artifacts/' in p:
+        return 'PROTECTED'
+    if name == 'target' or '/target' in p:
+        return 'REPRODUCIBLE'
+    if '/build/' in p and ('linux-' in name or name == 'out' or name == 'cache'):
+        return 'REPRODUCIBLE'
+    if '/build/' in p and name in ('boot', 'manifest.json', 'SHA256SUMS'):
+        return 'PROTECTED'
+    if p.startswith('/tmp/opencode') and ('.tmp' in name or name.endswith('.log')):
+        return 'DISPOSABLE'
+    return 'UNKNOWN'
+
+
+def build_inventory(ws=WS):
+    out = {'generated': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
+           'active_build_roots': active_roots(), 'entries': []}
+    active = out['active_build_roots']
+
+    def add(path, category=None, note='', level='top'):
+        sc = Scanner()
+        alloc, app, files = sc.scan(path)
+        if alloc < MIN_REPORT and files < 1000:
+            return
+        out['entries'].append({
+            'path': str(path), 'category': category or classify(path, active),
+            'alloc_gib': round(alloc / 2**30, 3), 'apparent_gib': round(app / 2**30, 3),
+            'files': files, 'note': note, 'level': level})
+
+    for child in sorted(ws.iterdir()):
+        if not child.is_dir():
+            continue
+        add(child)
+        for sub in ('build', 'artifacts', '.git'):
+            if (child / sub).exists():
+                add(child / sub, note='breakdown', level='breakdown')
+        b = child / 'build'
+        if b.is_dir():
+            # per-profile source copies vs kept results, kernel-final style
+            for prof in sorted(b.iterdir()):
+                if prof.is_dir() and (prof / 'linux-6.12').exists():
+                    add(prof / 'linux-6.12', 'REPRODUCIBLE',
+                        'extracted linux tarball copy', level='breakdown')
+    for root in (Path('/tmp/opencode'), Path('/home/pestix/tmp/opencode')):
+        if root.is_dir():
+            for child in sorted(root.iterdir()):
+                add(child)
+    out['entries'].sort(key=lambda e: -e['alloc_gib'])
+    tot = {}
+    for e in out['entries']:
+        if e['level'] == 'top':
+            tot[e['category']] = tot.get(e['category'], 0) + e['alloc_gib']
+    out['totals_gib_note'] = ('top-level entries only; breakdown rows overlap and '
+                              'hardlinks are deduped per entry scan')
+    out['category_totals_gib'] = {k: round(v, 2) for k, v in sorted(tot.items())}
+    return out
+
+
+def render_md(inv):
+    lines = ['# Artifact Inventory (generated by tools/kbuild/inventory.py)', '',
+             f"Generated: {inv['generated']}  Active build roots: {inv['active_build_roots'] or 'none'}", '',
+             'Sizes are allocated bytes (`st_blocks*512`), hardlinks counted once per scan;',
+             'apparent size shown for contrast (sparse/hardlinked trees differ).', '',
+             '| GiB alloc | GiB apparent | files | category | path |', '|---|---|---|---|---|']
+    for e in inv['entries']:
+        lines.append(f"| {e['alloc_gib']} | {e['apparent_gib']} | {e['files']} | {e['category']} | `{e['path']}` |")
+    lines += ['', 'Category totals (top-level rows only):', '']
+    for k, v in inv['category_totals_gib'].items():
+        lines.append(f'- {k}: {v} GiB')
+    return '\n'.join(lines) + '\n'
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--json', default='ARTIFACT_INVENTORY.json')
+    ap.add_argument('--md', default='ARTIFACT_INVENTORY.md')
+    a = ap.parse_args()
+    inv = build_inventory()
+    Path(a.json).write_text(json.dumps(inv, indent=1) + '\n')
+    Path(a.md).write_text(render_md(inv))
+    print(f"{len(inv['entries'])} entries; totals {inv['category_totals_gib']}")
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
