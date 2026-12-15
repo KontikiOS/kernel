@@ -44,6 +44,17 @@ similarly encodes its invariant in the compiled DTB: exactly one
 retention idle state (PSCI `0x40000002`) per CPU
 (`checks.idle_retention_only`).
 
+System suspend is forbidden in **every** profile:
+`CONFIG_SUSPEND` and `CONFIG_HIBERNATION` are policy-banned alongside
+`CONFIG_PM_AUTOSLEEP` (`profiles.json` `forbid_config`, enforced on the
+final `.config`), because PSCI `SYSTEM_SUSPEND` firmware support on
+Kon-Tiki 2 is `UNKNOWN` and no wakeup source is verified. This closed
+a real hole: `wireless.config` formerly resolved
+`experimental-wireless` with `CONFIG_SUSPEND=y`. A future suspend
+feature may re-allow `CONFIG_SUSPEND` only via `allow_forbid_config`
+and only after the staged gates in `docs/suspend/` pass; see
+`docs/suspend/SUSPEND_ARCHITECTURE.md`.
+
 ## E-Ink diagnostic profiles
 
 E-Ink bring-up is staged by profile as far as the single panel driver

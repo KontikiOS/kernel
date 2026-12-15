@@ -330,9 +330,22 @@ class TestConfigGate(unittest.TestCase):
         self.assertTrue(checks.config_checks(PLANS['integrated'], txt, DOC, vals))
 
     def test_forbidden_options_fail(self):
-        for sym in ('CONFIG_PM_AUTOSLEEP', 'CONFIG_CHARGER_QCOM_SMB2', 'CONFIG_MODULES', 'CONFIG_DRM'):
+        for sym in ('CONFIG_PM_AUTOSLEEP', 'CONFIG_CHARGER_QCOM_SMB2', 'CONFIG_MODULES', 'CONFIG_DRM',
+                    'CONFIG_SUSPEND', 'CONFIG_HIBERNATION'):
             txt, vals = self._cfg(PLANS['integrated'], add=[(sym, 'y')])
             self.assertTrue(any(sym in e for e in checks.config_checks(PLANS['integrated'], txt, DOC, vals)), sym)
+
+    def test_no_profile_resolves_with_system_suspend(self):
+        # Fail-closed suspend policy (docs/suspend/): every profile,
+        # wireless included, must resolve with suspend-to-RAM,
+        # hibernation and autosleep all off. Regression test for the
+        # former wireless.config CONFIG_SUSPEND=y/PM_SLEEP=y, which
+        # made experimental-wireless the only suspend-capable image.
+        for n, p in PLANS.items():
+            vals = p.resolve_config()[0]
+            for sym in ('CONFIG_SUSPEND', 'CONFIG_HIBERNATION', 'CONFIG_PM_SLEEP',
+                        'CONFIG_PM_AUTOSLEEP'):
+                self.assertEqual(vals.get(sym, 'n'), 'n', f'{n}: {sym}')
 
     def test_charging_monitor_config_passes_and_active_fails(self):
         txt, vals = self._cfg(PLANS['charging-monitor'])

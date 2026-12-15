@@ -34,7 +34,7 @@ file is an error, and a patch edited without updating the series fails the lint.
 
 1. **Static lint** - profile resolution; config fragments parse and any conflicting symbol must be
    declared in `config_overrides` with a reason (a stale override is also an error); policy bans
-   (`MODULES`, `DRM`, `FB`, `PM_AUTOSLEEP`, `CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL`, `MMC_TEST`,
+   (`MODULES`, `DRM`, `FB`, `PM_AUTOSLEEP`, `SUSPEND`, `HIBERNATION`, `CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL`, `MMC_TEST`,
    `MMC_CRYPTO`, `BLK_DEV_LOOP`, TLMM diag) plus the feature-scoped SMB2 rule
    (`CHARGER_QCOM_SMB2` only in `charging-monitor`); storage coherence; forbidden command-line tokens; DTS fragment collision lint;
    patch series integrity. `BLOCKED` profiles stop here.

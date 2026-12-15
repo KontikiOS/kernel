@@ -166,3 +166,23 @@ All profiles built with `kbuild build --force -j2` under a 2-slot build lock; al
 | `base` | `f46ffef80d7df9e6f9da7c81bbadb2c4329fcb8294dae62c96f560cbd6f7e5e4` |
 | `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` |
 Independent review: no Critical/High findings; follow-ups applied (hv= cmdline forbidden, stale patch numbers, diag summary). The FT5436 ENXIO is NOT fixed by anything on this branch.
+
+## Addendum (independent branch): suspend research (`kernel-suspend-research` from `4b5d590`)
+
+Offline-only (no hardware used, no suspend activated). `CONFIG_SUSPEND`
+and `CONFIG_HIBERNATION` joined `CONFIG_PM_AUTOSLEEP` in the global
+`forbid_config` policy, and `wireless.config` lost its
+`CONFIG_PM_SLEEP=y`/`CONFIG_SUSPEND=y`, which had made
+`experimental-wireless` the only profile resolving with suspend-to-RAM
+compiled in. New read-only diagnostics and docs live in
+`tools/boot/suspend-diag.sh` and `docs/suspend/`; policy is pinned by
+negative tests (`test_static.test_no_profile_resolves_with_system_suspend`,
+`test_suspend.py`). Full offline suite: 135 tests, 0 failed, 0 skipped.
+
+Rebuilds (`kbuild.py build --force`, all gates pass):
+
+- `experimental-wireless`: `166e8bd0e523e9e6ec70d3a91a46a64c7774e2c1661aee1135fba48170d5c300` (changed: suspend off, supersedes the row above)
+- `integrated`: `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` (bit-identical to the historical digest above)
+- `idle-safe`: `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` (bit-identical to the historical digest above)
+
+No image was run on hardware.

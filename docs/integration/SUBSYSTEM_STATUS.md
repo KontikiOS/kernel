@@ -27,7 +27,7 @@ not yet been run (see the runbook). Last updated in `kernel-overnight` (branch `
 | ADSP, Q6 audio, AW88194 | audio-bringup `0a705e2` | `OFFLINE` | experimental-audio | no | firmware, validation plan |
 | E-Ink (ED078KH4, TC358762, MAX17135) | eink-bringup `20f2041` + audit `6b938d1` | `OFFLINE`, independent audit fixes integrated (fail-closed HV, DSI post_disable 0017, PMIC pins, l1 floor, WBF CRC/SEPDC) (K2 link driver + factory bridge table + SEPDC tools build; never run on device) | experimental-eink, eink-probe (stage-0) | no | HV disarmed until DVR is read on hardware (runbook H2/H5); GRB wire order unverified; see `docs/research/eink-k2-stack.md` |
 | Active CPUFreq/OSM DVFS | - | `BLOCKED` | experimental-dvfs-active (refuses to build) | no | OSM ownership + CPRh regulator + clock ownership unproven; `CONFIG_KONTIKI2_DVFS_ACTIVE_EXPERIMENTAL` policy-forbidden |
-| Suspend / resume | - | `UNKNOWN` | - | no | autosleep is forbidden by policy |
+| Suspend / resume | suspend research (this branch) | `UNKNOWN` | - | no | `CONFIG_SUSPEND`/`CONFIG_HIBERNATION`/`CONFIG_PM_AUTOSLEEP` policy-forbidden in every profile (wireless formerly resolved with suspend on — fixed); read-only `suspend-diag.sh` + `docs/suspend/` staged runbook; firmware `SYSTEM_SUSPEND` support and OSM resume are the named blockers |
 | GPU, camera, modem data | - | not attempted | - | no | |
 
 ## Integration-level evidence

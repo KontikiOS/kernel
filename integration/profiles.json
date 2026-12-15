@@ -7,6 +7,8 @@
    "CONFIG_DRM": "no display driver is verified (experimental eink feature excepted via allow_forbid_config)",
    "CONFIG_FB": "no display driver is verified",
    "CONFIG_PM_AUTOSLEEP": "SW_LID must never trigger automatic suspend",
+   "CONFIG_SUSPEND": "system suspend (PSCI SYSTEM_SUSPEND) is unverified on Kon-Tiki 2 firmware and forbidden in every profile until the staged suspend gates in docs/suspend/ pass; a future reviewed feature may re-allow it only via allow_forbid_config",
+   "CONFIG_HIBERNATION": "hibernation/suspend-to-disk is unverified and forbidden in every profile (same gate as CONFIG_SUSPEND)",
    "CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL": "active charging control is out of scope in every profile; SMB2 itself is allowed only in charging-monitor (monitor-only, see profiles.py/checks.py)",
    "CONFIG_MMC_TEST": "raw MMC write test harness",
    "CONFIG_MMC_CRYPTO": "eMMC ICE crypto stays off",
