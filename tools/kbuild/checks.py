@@ -5,6 +5,7 @@
 Every function returns a list of error strings; an empty list means the check passed.
 Nothing here can be skipped: build/verify fail on the first non-empty result."""
 import re
+import struct
 
 import dtinspect as dt
 import kconfig
@@ -353,6 +354,10 @@ def config_checks(plan, dotconfig_text, doc, resolved):
         for sym in pol['no_storage_forbids_config']:
             if have.get(sym, 'n') != 'n':
                 errs.append(f'{sym} is enabled in a profile without storage')
+    for feat in plan.features:
+        req = pol.get('feature_required_config', {}).get(feat, [])
+        if req:
+            errs += kconfig.check_assertions(dotconfig_text, req)
     return errs
 
 
@@ -403,18 +408,54 @@ def vmlinux_symbols(toolchain, vmlinux, plan):
     return errs
 
 
-def boot_image(img_bytes, plan, base_cmdline):
-    """Re-parse the finished legacy-v0 Android boot image and re-check what ABL will see."""
-    if img_bytes[:8] != b'ANDROID!':
+def boot_image(img_bytes, plan, base_cmdline, payload=None):
+    """Re-parse the finished legacy-v0 Android boot image and verify its payload.
+
+    When `payload` (the built Image.gz + board.dtb concatenation) is given, the
+    parsed kernel bytes must equal it byte-for-byte; otherwise the structural
+    checks still reject missing/trailing/ramdisk/second payloads.
+    """
+    if len(img_bytes) < 1632 or img_bytes[:8] != b'ANDROID!':
         return ['not an Android boot image']
     errs = []
-    full = img_bytes[64:576].split(b'\0')[0].decode().split()
+    full = img_bytes[64:576].split(b'\0')[0].decode(errors='replace').split()
     want = (base_cmdline + ' ' + plan.cmdline_extra).split()
     if full != want:
         errs.append(f'boot image cmdline {full} != expected {want}')
     if any(img_bytes[608:1632]):
         errs.append('boot image has an unexpected extra cmdline / signature area')
+    forbid = []
+    try:
+        forbid = plan.doc.get('policy', {}).get('forbid_cmdline', [])
+    except AttributeError:
+        pass
     for t in full:
         if t.startswith('mmc_core.ro_guard'):
             errs.append('cmdline must not touch mmc_core.ro_guard')
+        elif any(t == p or t.startswith(p + '=') for p in forbid):
+            errs.append(f'cmdline carries forbidden token {t}')
+    try:
+        ksize, _kaddr, rsize, _raddr, ssize, _saddr, _tags, page, hver = \
+            struct.unpack_from('<9I', img_bytes, 8)
+    except struct.error:
+        return errs + ['boot image header is truncated']
+    if page not in (2048, 4096, 8192, 16384):
+        errs.append(f'boot image has invalid page size {page}')
+        return errs
+    if hver != 0:
+        errs.append(f'boot image header_version {hver} != legacy v0')
+    if rsize or ssize:
+        errs.append(f'boot image has unexpected ramdisk ({rsize}) or second ({ssize}) payload')
+    if ksize == 0:
+        errs.append('boot image has an empty kernel payload')
+        return errs
+    pad = lambda n: (n + page - 1) // page * page
+    expected_len = page + pad(ksize) + pad(rsize) + pad(ssize)
+    if len(img_bytes) != expected_len:
+        errs.append(f'boot image size {len(img_bytes)} != header+payload layout {expected_len}')
+    kernel = img_bytes[page:page + ksize]
+    if not kernel.startswith(b'\x1f\x8b'):
+        errs.append('boot image kernel payload is not gzip-compressed')
+    if payload is not None and kernel != payload:
+        errs.append('boot image kernel payload does not match built Image.gz+board.dtb')
     return errs

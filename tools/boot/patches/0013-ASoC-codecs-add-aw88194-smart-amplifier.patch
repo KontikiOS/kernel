@@ -46,7 +46,7 @@ new file mode 100644
 index 000000000000..abcdef012345
 --- /dev/null
 +++ b/sound/soc/codecs/aw88194.c
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,386 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Awinic AW88194 smart PA (chip id 0x1806).
@@ -390,6 +390,30 @@ index 000000000000..abcdef012345
 +	return devm_snd_soc_register_component(dev, &aw88194_component, &aw88194_dai, 1);
 +}
 +
++static void aw88194_i2c_remove(struct i2c_client *i2c)
++{
++	struct aw88194 *aw = i2c_get_clientdata(i2c);
++
++	if (!aw)
++		return;
++	mutex_lock(&aw->lock);
++	aw88194_mute(aw, true);
++	aw88194_power(aw, false);
++	mutex_unlock(&aw->lock);
++}
++
++static void aw88194_i2c_shutdown(struct i2c_client *i2c)
++{
++	struct aw88194 *aw = i2c_get_clientdata(i2c);
++
++	if (!aw)
++		return;
++	mutex_lock(&aw->lock);
++	aw88194_mute(aw, true);
++	aw88194_power(aw, false);
++	mutex_unlock(&aw->lock);
++}
++
 +static const struct of_device_id aw88194_of_match[] = {
 +	{ .compatible = "awinic,aw88194" },
 +	{ }
@@ -402,6 +426,8 @@ index 000000000000..abcdef012345
 +		.of_match_table = aw88194_of_match,
 +	},
 +	.probe = aw88194_i2c_probe,
++	.remove = aw88194_i2c_remove,
++	.shutdown = aw88194_i2c_shutdown,
 +};
 +module_i2c_driver(aw88194_i2c_driver);
 +

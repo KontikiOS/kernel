@@ -152,7 +152,8 @@ class RealTransport:
         except Exception as e:  # fail closed if the allowlist is unavailable
             raise TransportError(f"evidence allowlist unavailable: {e}")
         allowed = {n: c for n, (c, _t) in _evidence.ITEMS.items() if c}
-        if allowed.get(key) != command:
+        if (not isinstance(key, str) or key not in allowed or
+                not isinstance(command, str) or not command or allowed[key] != command):
             raise TransportError(f"ssh command for {key!r} is not the allowlisted evidence command")
         rc, out, err = self._run(self._ssh_argv(command), timeout_s=timeout_s)
         if rc != 0:

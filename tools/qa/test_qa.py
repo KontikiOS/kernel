@@ -28,12 +28,22 @@ SERIAL = "QA-TEST-0001"
 def make_config(path, profile):
     doc = json.loads((HERE.parent.parent / "integration" / "profiles.json").read_text())
     pol = doc["policy"]
-    # Policy entries are "CONFIG_X=y" strings; a .config line is name=value.
-    syms = [s.split("=", 1)[0] for s in pol["debian_required_config"]]
     info = qa.profile_info(profile)
+    entries = list(pol["debian_required_config"])
     if "emmc-ro" in info["features"]:
-        syms += [s.split("=", 1)[0] for s in pol["storage_requires_config"]]
-    Path(path).write_text("".join(f"{s}=y\n" for s in syms))
+        entries += list(pol["storage_requires_config"])
+    for feat in info["features"]:
+        entries += list((pol.get("feature_required_config") or {}).get(feat, []))
+    vals = {}
+    for entry in entries:
+        if str(entry).startswith("#"):
+            sym = str(entry)[2:].strip().removesuffix(" is not set")
+            vals[sym] = "n"
+        else:
+            sym, _eq, val = str(entry).partition("=")
+            vals[sym] = val or "y"
+    Path(path).write_text("".join(
+        f"# {s} is not set\n" if v == "n" else f"{s}={v}\n" for s, v in vals.items()))
     return str(path)
 
 

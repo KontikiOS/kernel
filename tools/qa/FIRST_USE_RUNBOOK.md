@@ -16,7 +16,7 @@ happens, stop and recover to stock Android per the integration runbook/M2.
 ## 0. Host-only preparation (no device contact)
 
 ```sh
-python3 tools/run_offline_tests.py            # must be green (172 tests at audit time)
+python3 tools/run_offline_tests.py --tier full  # must be green: 0 failed, 0 skipped
 python3 tools/kbuild/kbuild.py release integrated
 (cd build/integrated && sha256sum -c SHA256SUMS)
 ```
@@ -109,10 +109,22 @@ A first-use regression pass requires **all** of:
 
 Record session id, image SHA256, source commit and the report path in the QA
 record. If a baseline report exists, `qa.py compare <old> <new>` must show no
-regressions. `FAIL`/`BLOCKED` sessions are terminal (start a **new** session
-after isolating the cause); only `WAITING_FOR_USER`/`BLOCKED` sessions may be
-resumed, promptly, with the same transport kind, while the device is still
-ssh-reachable — the framework refuses otherwise.
+regressions. `PASS`/`FAIL` sessions are terminal (start a **new** session after
+isolating the cause). Only `WAITING_FOR_USER`/`BLOCKED` sessions may be
+resumed, promptly, with the same transport kind and the same plan/config/
+manifest/source identity. Resume always re-observes the device over ADB and
+requires the expected serial (fresh identity): if the device is no longer
+visible in Android ADB, identity is `UNCONFIRMED` and the session is `BLOCKED`,
+never `PASS`; stale evidence/serials are never reused.
+
+**Unanswered prompt contract:** if a `wait_user` prompt gets no answer
+(EOF on non-interactive stdin, or any unanswered prompt), the run records `waiting` and
+**pauses before `check` and `reboot_android`** (`paused_before_recovery=true`,
+`return_to_android=WAITING_FOR_USER`). The device stays booted in the RAM
+image rather than being recovered automatically: stop conditions still apply;
+either answer/resume promptly while the session is alive (fresh ADB identity
+required as above) or recover to stock Android manually. Never claim a
+`WAITING_FOR_USER` session has returned to Android.
 
 Promotion of `integrated` beyond `COMPONENTS_VERIFIED` still requires the
 manual items of the integration runbook (including the 30-minute soak and

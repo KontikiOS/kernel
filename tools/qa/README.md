@@ -46,6 +46,20 @@ no run described here has touched a physical device.
   session is refused regardless of its `--out-root`.
 - **Missing diagnostics ⇒ BLOCKED, never PASS.** Every check that needs
   evidence it cannot see reports `BLOCKED`.
+- **Fail-closed profile/config binding.** kbuild profiles with
+  `status=BLOCKED` (`experimental-dvfs-active`) or absent from
+  `qa_profiles.json` are refused in `plan`/`run`/`resume`/`campaign`.
+  Kernel-config policy checks reject forbidden/no-storage/SMB2 symbols for
+  any value other than `n` (including `=m`), require every feature's driver
+  symbols from the shared `integration/profiles.json`
+  `policy.feature_required_config` table, and bind the session to immutable
+  snapshots of `kernel_config`/`build_manifest` (0600, hashes checked on
+  resume). A supplied manifest must have schema 1, the exact profile/features
+  and exact output keys (`out/.config`,
+  `boot/kontiki2-<profile>.img`), with config/image hashes matching.
+- **Private session data.** Out-root/session dirs are 0700 and plans,
+  sessions, reports, manifests and evidence files are 0600 (serials stay
+  owner-only; never commit generated plans/evidence).
 - **Identity + artifact preflight before boot.** Image SHA256 mismatch or a
   serial that does not match `expected_serial` aborts the run before
   `fastboot boot` (see tests: `fastboot_calls == []`). The boot step runs
@@ -84,8 +98,9 @@ python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
     --authorize-profile integrated --authorize-sha256 <sha> \
     --ssh-key ~/.ssh/id_ed25519 --known-hosts ~/.ssh/known_hosts --usb-port 3-3
 
-# resume: only WAITING/BLOCKED sessions, promptly, same transport kind
-# (terminal PASS/FAIL and mock<->real provenance changes are refused)
+# resume: only WAITING/BLOCKED sessions, promptly, same transport kind and
+# plan/config/manifest/source identity (terminal PASS/FAIL and mock<->real
+# provenance changes are refused); fresh ADB identity is always re-observed
 python3 tools/qa/qa.py resume --session qa-evidence/runs/<session> --mock <fixture>
 
 # compare two runs (exit 1 if any PASS -> FAIL/BLOCKED regression)
@@ -154,6 +169,20 @@ attempt when the device was booted. Resume from a mid-transition state
 (booting/waiting_ssh/recovering) refuses to guess the device state and
 reports BLOCKED with `recovery.status = pending_operator`.
 
+**`wait_user` pause contract:** an unanswered prompt (`user_confirm`
+returns `None`, e.g. EOF) records `waiting` and **pauses the step loop
+before `check` and `reboot_android`**; the session ends
+`WAITING_FOR_USER` with `paused_before_recovery=true` and
+`return_to_android=WAITING_FOR_USER`. The device stays booted in the RAM
+image (the operator/runbook stop conditions still apply); it is not
+silently rebooted. On resume, completed evidence is reused only when its
+bytes still match recorded SHA-256 values, the same config/manifest/source
+identity must hold, and a **fresh ADB observation** of the expected serial
+is required: if the device is not visible in Android ADB (e.g. still in RAM
+boot), identity reports `UNCONFIRMED`/`BLOCKED`, never `PASS`. The mock-only
+resume shim (`transport.booted=True`) exercises the paused-session path
+offline; it is not real-device evidence.
+
 ## Checks
 
 `qa_checks.py` maps resolved kbuild features to assertions and reports
@@ -217,10 +246,12 @@ python3 tools/qa/test_qa.py            # or via tools/run_offline_tests.py
   BLOCKED/FAIL rather than a silent pass — by design.
 - Soak monotonicity uses the first token of `/proc/uptime` per sample.
 - On `resume` with a real transport the boot session must still answer ssh
-  (probed before any prompt); evidence files are reused only when their
-  bytes hash to the SHA256 recorded at collection. Prompt promptly — do
-  not resume a session whose device state changed during the pause.
-  Mock resume sets an explicit `booted` shim.
+  (probed before any prompt), fresh ADB identity must confirm the expected
+  serial, and evidence files are reused only when their bytes hash to the
+  SHA256 recorded at collection. An unanswered `wait_user` pauses before
+  recovery and leaves the device RAM-booted; resume promptly or recover
+  manually — do not resume a session whose device state changed during the
+  pause. Mock resume sets an explicit `booted` shim.
 - Evidence recorded before the 2026-12 audit has no `__qa_systemctl_rc=`
   marker, so its `systemd_failed_empty` check is `BLOCKED` on resume
   (fail-closed); start a fresh session for a verdict. See

@@ -7,10 +7,15 @@
 from pathlib import Path
 import hashlib
 import json
+import re
+import sys
 import unittest
 
 
 BOOT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kbuild"))
+import profiles  # noqa: E402
+import testenv  # noqa: E402
 PATCHES = (
     "0005-touchscreen-edt-ft5x06-ft5436.patch",
 )
@@ -108,7 +113,6 @@ class TestTouchscreenArtifacts(unittest.TestCase):
             "edt_ft5436_reset",
             "0xEB",
             "0xA5, 0x09",
-            "0x55, 0xAA",
             "FT5436_PROBE_TRIES",
             "touchscreen probe failed at identify",
         ):
@@ -176,5 +180,30 @@ class TestTouchscreenArtifacts(unittest.TestCase):
         self.assertIn("kontiki,ft5436-stockseq", added)
         self.assertIn("GPIOD_OUT_LOW", added)
         self.assertIn("GPIOD_OUT_HIGH", added)
+@testenv.needs_inputs
+class TestTouchscreenEffectiveTree(unittest.TestCase):
+    """K8: assert the effective patched edt-ft5x06.c, not only patch text."""
+
+    def _effective(self, profile):
+        plan = profiles.get(profile)
+        tree = testenv.patched_tree(plan.patch_groups)
+        return (tree / 'drivers/input/touchscreen/edt-ft5x06.c').read_text()
+
+    def test_touchscreen_profile_has_stock_chipid_final_sequence(self):
+        src = self._effective('experimental-touchscreen')
+        self.assertRegex(src, r'#define\s+FT5436_REG_CHIP_ID_HI\s+0x9F')
+        self.assertRegex(src, r'#define\s+FT5436_REG_FW_VER\s+0xA6')
+        self.assertIn('{ 0x54, 0x22, 0x02 }', src)
+        self.assertIn('{ 0x56, 0x82, 0x87 }', src)
+        self.assertNotIn('0x55, 0xAA', src)
+        self.assertNotIn('(u8[]){ 0x55, 0xAA }', src)
+
+    def test_legacy_profile_keeps_legacy_sequence(self):
+        src = self._effective('diag-touchscreen-l11')
+        self.assertRegex(src, r'#define\s+FT5436_REG_CHIP_ID_HI\s+0xA4')
+        self.assertIn('0x55, 0xAA', src)
+        self.assertIn('{ 0x54, 0x22, 0x22 }', src)
+
+
 if __name__ == "__main__":
     unittest.main()

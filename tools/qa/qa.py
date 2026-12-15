@@ -82,6 +82,33 @@ def _sha256(path):
     return h.hexdigest()
 
 
+def _file_sha_or_none(path):
+    if not path:
+        return None
+    try:
+        p = Path(path)
+        return _sha256(p) if p.is_file() else None
+    except OSError:
+        return None
+
+
+def _write_private(path, data, binary=False):
+    """Atomic write with owner-only permissions (0600), independent of umask."""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb" if binary else "w") as f:
+            f.write(data)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
 def _git_commit(explicit=None):
     if explicit:
         return explicit
@@ -140,15 +167,21 @@ def profile_info(name):
     tools/kbuild is absent entirely; if kbuild is present but resolution
     fails (or the profile is unknown there) we refuse rather than silently
     degrade to empty policy/features that would let checks PASS vacuously.
+    A profile absent from the QA overlay or marked BLOCKED by kbuild is
+    refused everywhere (plan/run/resume/campaign) fail-closed.
     """
     if not isinstance(name, str) or not name:
         raise RefusedError(f"unknown QA profile {name!r}")
-    overlay = _overlay().get("profiles", {}).get(name, {})
+    overlay_all = _overlay().get("profiles", {})
+    if name not in overlay_all:
+        raise RefusedError(f"QA profile {name!r} is not enabled in qa_profiles.json")
+    overlay = overlay_all.get(name, {})
     safety = overlay.get("safety", "SUPERVISED_EXPERIMENTAL")  # fail-safe default
     if safety not in _KNOWN_SAFETY:
         safety = "SUPERVISED_EXPERIMENTAL"  # unknown/typo class: stricter, never looser
     features, cmdline, policy, status = None, [], {}, None
     allow_forbid = []
+    blocked = []
     kbuild_dir = HERE.parent / "kbuild"
     if (kbuild_dir / "profiles.py").exists():
         sys.path.insert(0, str(kbuild_dir))
@@ -158,23 +191,27 @@ def profile_info(name):
             if name not in doc["profiles"]:
                 raise RefusedError(f"unknown QA profile {name!r} (not in kbuild profiles)")
             plan = kp.Plan(name, doc["profiles"][name], doc)
+            if plan.status == "BLOCKED" or plan.blocked:
+                detail = "; ".join(plan.blocked) if plan.blocked else "status=BLOCKED"
+                raise RefusedError(f"QA profile {name!r} is BLOCKED: {detail}")
             features = list(plan.features)
             raw_cmdline = plan.cmdline_extra  # property returning a string
             cmdline = raw_cmdline.split() if isinstance(raw_cmdline, str) else list(raw_cmdline)
             policy = doc.get("policy", {})
             status = plan.status
             allow_forbid = list(plan.allow_forbid_config)
+            blocked = list(plan.blocked)
         except RefusedError:
             raise
         except Exception as e:
             raise RefusedError(f"kbuild profile resolution failed for {name!r} (fail-closed): {e}")
     if features is None:
-        if name not in _FALLBACK or name not in _overlay().get("profiles", {}):
+        if name not in _FALLBACK or name not in overlay_all:
             raise RefusedError(f"unknown QA profile {name!r}")
         features, cmdline = _FALLBACK[name]
         allow_forbid = ["CONFIG_DRM"] if "eink" in features else []
     return {"features": features, "cmdline_expected": cmdline, "policy": policy,
-            "safety": safety, "status": status, "note": overlay.get("note", ""),
+            "safety": safety, "status": status, "blocked": blocked, "note": overlay.get("note", ""),
             "allow_forbid_config": allow_forbid}
 
 
@@ -298,6 +335,8 @@ def validate_plan(plan):
 
 
 def authorize_real(plan, info, authorize_profile, authorize_sha256, supervised_ok):
+    if info.get("status") == "BLOCKED" or info.get("blocked"):
+        raise RefusedError("real transport refused: profile is BLOCKED")
     if authorize_profile != plan.get("profile"):
         raise RefusedError("real transport refused: --authorize-profile must equal plan.profile")
     if not authorize_sha256 or authorize_sha256 != plan.get("expected_sha256"):
@@ -389,7 +428,11 @@ def compare_reports(old, new):
 class Session:
     def __init__(self, session_dir, plan, info, mode, transport_name, source_commit, prior=None):
         self.dir = Path(session_dir)
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.dir, 0o700)
+        except OSError:
+            pass
         prior = prior or {}
         self.data = {
             "schema": 1,
@@ -414,26 +457,37 @@ class Session:
                                               "observed_serial": None},
             "recovery": prior.get("recovery", {"status": "not_attempted", "detail": ""}),
             "overall_status": prior.get("overall_status"),
+            "paused_before_recovery": bool(prior.get("paused_before_recovery")),
         }
-        (self.dir / "evidence").mkdir(exist_ok=True)
+        (self.dir / "evidence").mkdir(exist_ok=True, mode=0o700)
+        try:
+            os.chmod(self.dir / "evidence", 0o700)
+        except OSError:
+            pass
 
     def set_state(self, state):
         self.data["state"] = state
         self.save()
 
     def save(self):
-        # Atomic replace: a kill mid-write must not corrupt the session
-        # state that resume depends on.
-        tmp = self.dir / "session.json.tmp"
-        tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True))
-        os.replace(tmp, self.dir / "session.json")
+        # Atomic owner-only replace: a kill mid-write must not corrupt the
+        # session state that resume depends on; serials stay private.
+        _write_private(self.dir / "session.json", json.dumps(self.data, indent=1, sort_keys=True))
 
     def log(self, level, event, **kw):
         line = {"ts": _now(), "level": level, "event": event, "session": self.data["session_id"], **kw}
         text = json.dumps(line, sort_keys=True)
         print(text, file=sys.stderr)
-        with open(self.dir / "qa.log", "a") as f:
-            f.write(text + "\n")
+        log_path = self.dir / "qa.log"
+        fd = os.open(log_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            with os.fdopen(fd, "a") as f:
+                f.write(text + "\n")
+        finally:
+            try:
+                os.chmod(log_path, 0o600)
+            except OSError:
+                pass
 
 
 def _step_key(i, st):
@@ -455,12 +509,21 @@ def _wait_until(fn, timeout_s, transport):
         time.sleep(1.0)
 
 
-def _read_config(plan):
-    p = plan.get("kernel_config")
-    if not p or not Path(p).exists():
+def _read_config(session):
+    """Parse the immutable config snapshot captured at session start."""
+    aux = session.data.get("aux") or {}
+    sha = aux.get("config_sha256")
+    if not sha:
+        return None
+    snap = session.dir / "kernel-config"
+    try:
+        if not snap.is_file() or _sha256(snap) != sha:
+            return None
+        text = snap.read_text(errors="replace")
+    except OSError:
         return None
     syms = {}
-    for ln in Path(p).read_text(errors="replace").splitlines():
+    for ln in text.splitlines():
         m = re.match(r"(CONFIG_\w+)=(\S+)", ln)
         if m:
             syms[m.group(1)] = m.group(2)
@@ -476,19 +539,55 @@ def _verify_image(plan, session):
             "sha256": _sha256(img) if img.exists() else None,
             "expected_sha256": plan.get("expected_sha256"), "match": None,
             "build_manifest": None}
+    aux = session.data.get("aux") or {}
+    man_sha = aux.get("manifest_sha256")
     if plan.get("build_manifest"):
-        bm = Path(plan["build_manifest"])
-        if bm.exists():
+        bm = session.dir / "build-manifest.json"
+        if not man_sha or not bm.is_file() or _sha256(bm) != man_sha:
+            info["build_manifest"] = {"path": plan.get("build_manifest"),
+                                      "error": "manifest snapshot missing or hash mismatch"}
+            info["match"] = False
+        else:
             try:
                 mdoc = json.loads(bm.read_text())
-                want = f"kontiki2-{plan['profile']}.img"
-                hit = next((v for k, v in mdoc.get("outputs", {}).items() if k.endswith(want)), None)
-                info["build_manifest"] = {"path": str(bm), "image_sha256": hit,
+                if not isinstance(mdoc, dict):
+                    raise ValueError("manifest is not a JSON object")
+                if mdoc.get("schema") != 1:
+                    raise ValueError(f"unsupported manifest schema {mdoc.get('schema')!r}")
+                prof = mdoc.get("profile")
+                if not isinstance(prof, dict) or prof.get("profile") != plan["profile"]:
+                    raise ValueError("manifest profile does not match plan profile")
+                if "features" in prof and sorted(prof.get("features") or []) != \
+                        sorted(session.data.get("features") or []):
+                    raise ValueError("manifest features do not match plan/profile")
+                outputs = mdoc.get("outputs")
+                if not isinstance(outputs, dict):
+                    raise ValueError("manifest outputs missing")
+                key = f"boot/kontiki2-{plan['profile']}.img"
+                if key not in outputs:
+                    raise ValueError(f"manifest lacks exact output key {key}")
+                hit = outputs[key]
+                cfg_sha = aux.get("config_sha256")
+                man_cfg = outputs.get("out/.config")
+                cfg_ok = None
+                if not isinstance(man_cfg, str) or not re.fullmatch(r"[0-9a-f]{64}", man_cfg):
+                    raise ValueError("manifest lacks valid out/.config hash")
+                if cfg_sha:
+                    cfg_ok = man_cfg == cfg_sha
+                    if not cfg_ok:
+                        raise ValueError("manifest out/.config hash does not match kernel_config snapshot")
+                info["build_manifest"] = {"path": str(plan.get("build_manifest")),
+                                          "sha256": man_sha, "image_sha256": hit,
+                                          "config_sha256": man_cfg, "config_match": cfg_ok,
+                                          "profile": prof.get("profile"),
                                           "match": hit is not None and info["sha256"] == hit}
+                if info["sha256"] != hit:
+                    raise ValueError("manifest boot image hash does not match image SHA256")
             except Exception as e:
-                info["build_manifest"] = {"path": str(bm), "error": str(e)[:200]}
-        else:
-            info["build_manifest"] = {"path": str(bm), "error": "manifest file missing"}
+                info["build_manifest"] = {"path": plan.get("build_manifest"),
+                                          "sha256": man_sha, "error": str(e)[:300],
+                                          "match": False}
+                info["match"] = False
     if info["expected_sha256"] and info["sha256"]:
         info["match"] = info["sha256"] == info["expected_sha256"]
     if info["build_manifest"] and info["build_manifest"].get("match") is False:
@@ -535,14 +634,15 @@ def _ctx(session, info, plan, texts):
     soak_req = next((int(s.get("samples", 3)) for s in plan["steps"] if s["type"] == "soak"), 0)
     return C.Ctx(
         profile=plan["profile"], features=info["features"], evidence=texts,
-        config_symbols=_read_config(plan), policy=info["policy"],
+        config_symbols=_read_config(session), policy=info["policy"],
         cmdline_expected=info["cmdline_expected"], steps=by_type,
         user_answers=session.data["user_answers"], user_step_ids=user_ids,
         device_expected=plan.get("expected_serial"),
         device_observed=session.data["device"].get("observed_serial"),
         image_match=session.data["image"].get("match"),
         soak_requested=soak_req,
-        allow_forbid_config=info.get("allow_forbid_config", []))
+        allow_forbid_config=info.get("allow_forbid_config", []),
+        paused_waiting=bool(session.data.get("paused_before_recovery")))
 
 
 def _global_lock_path():
@@ -586,7 +686,11 @@ def execute_plan(plan, transport, out_root, mode="mock", source_commit=None,
         raise RefusedError("real transport refused: not authorized via authorize_real "
                            "(direct execute_plan callers must go through _make_transport)")
     out_root = Path(out_root)
-    out_root.mkdir(parents=True, exist_ok=True)
+    out_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(out_root, 0o700)
+    except OSError:
+        pass
     lock_files = []
     if get_lock:
         # Global lock first (one device, whatever --out-root a caller picks),
@@ -610,19 +714,28 @@ def execute_plan(plan, transport, out_root, mode="mock", source_commit=None,
 
 def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume_dir):
     profile = plan["profile"]
+    cur_cfg_sha = _file_sha_or_none(plan.get("kernel_config"))
+    cur_man_sha = _file_sha_or_none(plan.get("build_manifest"))
     if resume_dir:
         prior_path = Path(resume_dir) / "session.json"
         prior = json.loads(prior_path.read_text())
         session_dir = Path(resume_dir)
-        # Resume provenance guards: a verdict is terminal, the plan must be
-        # the one that produced the session, and mock evidence can never be
-        # relabelled as a real run (or vice versa).
+        # Resume provenance guards: a verdict is terminal, the plan/config/
+        # manifest/source identity must match the session, and mock evidence
+        # can never be relabelled as a real run (or vice versa).
         if prior.get("overall_status") in (C.PASS, C.FAIL):
             raise RefusedError("resume refused: session already has a terminal PASS/FAIL verdict")
         prior_plan = prior.get("plan") or {}
-        for k in ("profile", "image", "expected_sha256", "expected_serial", "steps"):
+        for k in ("profile", "image", "expected_sha256", "expected_serial", "steps",
+                  "kernel_config", "build_manifest"):
             if prior_plan.get(k) != plan.get(k):
                 raise RefusedError(f"resume refused: plan.{k} differs from the resumed session's plan")
+        if "kernel_config_sha256" in prior and prior.get("kernel_config_sha256") != cur_cfg_sha:
+            raise RefusedError("resume refused: kernel_config content differs from the resumed session")
+        if "build_manifest_sha256" in prior and prior.get("build_manifest_sha256") != cur_man_sha:
+            raise RefusedError("resume refused: build_manifest content differs from the resumed session")
+        if prior.get("source_commit") and source_commit and prior.get("source_commit") != source_commit:
+            raise RefusedError("resume refused: source_commit differs from the resumed session")
         prior_is_mock = prior.get("transport") == "mock" or prior.get("mode") == "mock"
         if bool(getattr(transport, "is_mock", False)) != prior_is_mock:
             raise RefusedError("resume refused: transport kind differs from the resumed session "
@@ -635,6 +748,38 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
         sid = f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{profile}-{uuid.uuid4().hex[:6]}"
         session = Session(out_root / sid, plan, info, mode, transport.name, source_commit)
         session.log("info", "session_created", profile=profile, safety=info["safety"])
+
+    # Capture immutable snapshots of config/manifest at session start (0600);
+    # all checks read the snapshot, never a mutable path.
+    aux = dict(session.data.get("aux") or {})
+    for label, key, fname, cur_sha in (
+            ("config", "kernel_config", "kernel-config", cur_cfg_sha),
+            ("manifest", "build_manifest", "build-manifest.json", cur_man_sha)):
+        prev_sha = aux.get(f"{label}_sha256")
+        snap = session.dir / fname
+        if resume_dir and prev_sha:
+            try:
+                ok = snap.is_file() and _sha256(snap) == prev_sha
+            except OSError:
+                ok = False
+            if not ok:
+                session.log("error", "snapshot_hash_mismatch", item=label)
+                aux[f"{label}_sha256"] = None
+            continue
+        if cur_sha is not None:
+            try:
+                data = Path(plan[key]).read_text(errors="replace")
+                _write_private(snap, data)
+                aux[f"{label}_sha256"] = cur_sha
+                aux[f"{label}_path"] = str(plan[key])
+            except OSError:
+                aux[f"{label}_sha256"] = None
+        else:
+            aux[f"{label}_sha256"] = None
+    session.data["aux"] = aux
+    session.data["kernel_config_sha256"] = cur_cfg_sha
+    session.data["build_manifest_sha256"] = cur_man_sha
+    session.save()
 
     if session.data["state"] == "interrupted":
         session.log("error", "resume_refused_mid_transition",
@@ -669,9 +814,10 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
     texts = load_prior_evidence()
 
     def device_preflight():
-        if resume_dir and prior_steps.get("0:android_baseline:"):
-            session.data["device"]["observed_serial"] = prior.get("device", {}).get("observed_serial")
-            return session.data["device"].get("observed_serial")
+        # Always re-observe the device now: a prior session's serial is not
+        # proof of which unit is attached after a pause/resume. If the device
+        # is not visible in Android ADB (e.g. still RAM-booted), identity is
+        # UNCONFIRMED/BLOCKED rather than reusing stale evidence.
         devs = transport.adb_devices()
         exp = plan.get("expected_serial")
         in_state = [d.get("serial") for d in devs if isinstance(d, dict) and d.get("state") == "device"]
@@ -685,7 +831,8 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                 first = devs[0]
                 observed = first.get("serial") if isinstance(first, dict) else None
         session.data["device"] = {"expected_serial": exp, "observed_serial": observed,
-                                  "adb_devices": devs}
+                                  "adb_devices": devs, "identity_source": "fresh_adb",
+                                  "observed_now": observed is not None}
         return observed
 
     aborted = False
@@ -695,7 +842,6 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
     ssh_ok = (not _any_step(plan, "wait_ssh")
               or any(r.get("type") == "wait_ssh" and r.get("status") == "ok"
                      for r in prior_steps.values()))
-    user_rerun = False
     try:
         # ---- preflight: artifact + explicit device identity (no boot yet) ----
         if img["match"] is False:
@@ -712,6 +858,13 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                                           "evidence": []}])
         observed = device_preflight()
         if plan.get("expected_serial") and observed != plan["expected_serial"]:
+            if resume_dir and boot_ok and observed is None:
+                session.log("error", "resume_identity_unconfirmed",
+                            detail="fresh device identity not observed (device not in Android ADB)")
+                return _finish(session, info, plan, texts, transport, aborted=False,
+                               extra_checks=[{"id": "device_identity", "status": C.BLOCKED,
+                                              "detail": "resume: fresh device identity not observed (UNCONFIRMED; device not in Android ADB)",
+                                              "evidence": []}])
             session.log("error", "preflight_failed", detail="device identity mismatch; not booting")
             return _finish(session, info, plan, texts, transport, aborted=False,
                            extra_checks=[{"id": "device_identity", "status": C.FAIL,
@@ -736,6 +889,7 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                                               "evidence": []}])
 
         # ---- typed steps ------------------------------------------------------
+        session.data["paused_before_recovery"] = False
         for i, st in enumerate(plan["steps"]):
             key = _step_key(i, st)
             t = st["type"]
@@ -812,7 +966,6 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                     session.set_state("waiting_for_user")
                     ans = transport.user_confirm(st["id"], st.get("prompt", st["id"]))
                     session.data["user_answers"][st["id"]] = ans
-                    user_rerun = user_rerun or resume_dir is not None
                     rec["status"] = "ok" if ans is not None else "waiting"
                     rec["detail"] = f"answer={ans}"
                 elif t == "check":
@@ -856,6 +1009,13 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
             session.log("info" if rec["status"] == "ok" else "warn", "step_done",
                         step=t, id=st.get("id"), status=rec["status"], detail=rec["detail"])
             session.save()
+            if t == "wait_user" and rec["status"] == "waiting":
+                # Contract: pause safely before check/recovery and keep the
+                # booted session resumable; no silent continuation past an
+                # unanswered operator confirmation.
+                session.data["paused_before_recovery"] = True
+                session.set_state("waiting_for_user")
+                break
     except KeyboardInterrupt:
         aborted = True
         session.log("error", "aborted_by_operator")
@@ -918,10 +1078,21 @@ def _finish(session, info, plan, texts, transport, aborted, extra_checks=None):
         if rec:
             ordered.append({**rec, "index": i})
     report["steps"] = ordered
-    (session.dir / "report.json").write_text(json.dumps(report, indent=1, sort_keys=True))
-    (session.dir / "manifest.json").write_text(json.dumps(report, indent=1, sort_keys=True))
-    (session.dir / "report.md").write_text(report_md(report))
+    _write_private(session.dir / "report.json", json.dumps(report, indent=1, sort_keys=True))
+    _write_private(session.dir / "manifest.json", json.dumps(report, indent=1, sort_keys=True))
+    _write_private(session.dir / "report.md", report_md(report))
     session.save()
+    # Session directories/files may contain device serials: keep owner-only.
+    for dirpath, dirs, files in os.walk(session.dir):
+        try:
+            os.chmod(dirpath, 0o700)
+        except OSError:
+            pass
+        for name in files:
+            try:
+                os.chmod(Path(dirpath) / name, 0o600)
+            except OSError:
+                pass
     session.log("info", "session_finished", overall=overall, state=session.data["state"])
     return report
 
@@ -1012,7 +1183,7 @@ def cmd_plan(args):
             "steps": default_steps(args.profile, info["features"])}
     validate_plan(plan)
     out = Path(args.out)
-    out.write_text(json.dumps(plan, indent=1) + "\n")
+    _write_private(out, json.dumps(plan, indent=1) + "\n")
     print(f"plan written: {out} (profile={args.profile} safety={info['safety']})")
     return 0
 

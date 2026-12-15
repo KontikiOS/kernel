@@ -52,7 +52,7 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
  obj-$(CONFIG_FUEL_GAUGE_MM8013)	+= mm8013.o
 --- /dev/null
 +++ b/drivers/power/supply/qcom_pm660_fg.c
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,317 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Monitor-only Qualcomm PM660/PMI8998 Gen3 fuel gauge.
@@ -90,6 +90,7 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +	struct regmap *regmap;
 +	unsigned int base;
 +	struct power_supply *psy;
++	struct power_supply_battery_info *batt_info;
 +};
 +
 +static int fg_read(struct qcom_pm660_fg *chip, u8 *val, unsigned int addr,
@@ -205,6 +206,9 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +	POWER_SUPPLY_PROP_TEMP_MAX,
 +	POWER_SUPPLY_PROP_TEMP_ALERT_MIN,
 +	POWER_SUPPLY_PROP_TEMP_ALERT_MAX,
++	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
++	POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN,
++	POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN,
 +};
 +
 +static int fg_get_property(struct power_supply *psy,
@@ -256,6 +260,21 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +	case POWER_SUPPLY_PROP_TEMP_ALERT_MAX:
 +		ret = fg_get_temp_threshold(chip, psp, &val->intval);
 +		break;
++	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
++		if (!chip->batt_info)
++			return -ENODATA;
++		val->intval = chip->batt_info->charge_full_design_uah;
++		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_MIN_DESIGN:
++		if (!chip->batt_info)
++			return -ENODATA;
++		val->intval = chip->batt_info->voltage_min_design_uv;
++		break;
++	case POWER_SUPPLY_PROP_VOLTAGE_MAX_DESIGN:
++		if (!chip->batt_info)
++			return -ENODATA;
++		val->intval = chip->batt_info->voltage_max_design_uv;
++		break;
 +	default:
 +		return -EINVAL;
 +	}
@@ -277,6 +296,14 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +
 +	power_supply_changed(chip->psy);
 +	return IRQ_HANDLED;
++}
++
++static void fg_put_batt_info(void *data)
++{
++	struct qcom_pm660_fg *chip = data;
++
++	if (chip->batt_info)
++		power_supply_put_battery_info(chip->psy, chip->batt_info);
 +}
 +
 +static int fg_probe(struct platform_device *pdev)
@@ -305,6 +332,13 @@ Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
 +					       &supply_config);
 +	if (IS_ERR(chip->psy))
 +		return PTR_ERR(chip->psy);
++	ret = power_supply_get_battery_info(chip->psy, &chip->batt_info);
++	if (ret)
++		return dev_err_probe(&pdev->dev, ret,
++				     "failed to get monitored battery info\n");
++	ret = devm_add_action_or_reset(&pdev->dev, fg_put_batt_info, chip);
++	if (ret)
++		return ret;
 +	platform_set_drvdata(pdev, chip);
 +
 +	irq = of_irq_get_byname(pdev->dev.of_node, "soc-delta");

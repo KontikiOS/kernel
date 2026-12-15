@@ -2,6 +2,7 @@
 # Copyright (c) 2026 KontikiOS contributors
 """Toolchain-free integration tests: profiles, config policy, patch series, DTS fragment lint."""
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -183,8 +184,11 @@ class TestPatchSeries(unittest.TestCase):
         for needle in ('IS_ENABLED(CONFIG_MMC_RO_GUARD_LOCKED) || READ_ONCE(mmc_ro_guard)',
                        'param_ops_bool_enable_only', 'config MMC_RO_GUARD_LOCKED', 'default y',
                        'MMC_IOC_CMD', 'EXT_CSD_PART_CONFIG', 'mmc_ro_guard_mrq_allowed',
-                       'ro_guard blocked CQE CMD44 at mrq layer'):
+                       'ro_guard blocked CQE CMD44 at mrq layer',
+                       'ro_guard blocked CMD6 without known MMC card'):
             self.assertIn(needle, txt, needle)
+        self.assertNotIn('MMC_BUS_TEST_W', txt)
+        self.assertNotIn('out_err:\n+\tif (!mmc_ro_guard_mrq_allowed', txt)
         # CMD44 is never sent by software in 6.12 (CQE hardware generates it
         # below the mrq layer); queued tasks are gated by MMC_DATA_WRITE, so
         # the mrq layer must block CMD44 unconditionally, not by arg bit.
@@ -295,10 +299,14 @@ class TestDtsFragments(unittest.TestCase):
 
 class TestBootImageCheck(unittest.TestCase):
     def _img(self, cmdline):
-        h = bytearray(4096)
+        page = 4096
+        payload = b'\x1f\x8b' + b'\0' * 30
+        h = bytearray(page)
         h[:8] = b'ANDROID!'
+        struct.pack_into('<9I', h, 8, len(payload), 0x10008000, 0, 0, 0, 0, 0, page, 0)
         h[64:64 + len(cmdline)] = cmdline.encode()
-        return bytes(h)
+        padded = payload + b'\0' * (-len(payload) % page)
+        return bytes(h) + padded
 
     def test_cmdline_must_match_plan(self):
         sys.path.insert(0, str(profiles.BOOT))
@@ -380,5 +388,68 @@ class TestLegacyBuildScript(unittest.TestCase):
         r = subprocess.run(['bash', str(REPO / 'tools' / 'boot' / 'build_ram_kernel.sh')],
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 2, r.stderr)
+
+class TestEvidenceDocsConsistency(unittest.TestCase):
+    """K9/B9/Q4: profile data and evidence docs must not overclaim or go stale."""
+
+    def _read(self, rel):
+        return (REPO / rel).read_text()
+
+    def test_profile_status_vocabulary_and_integrated_label(self):
+        statuses = {n: p.get('status') for n, p in DOC['profiles'].items()}
+        allowed = {'VERIFIED_DEVICE', 'COMPONENTS_VERIFIED', 'EXPERIMENTAL', 'BLOCKED'}
+        self.assertTrue(set(statuses.values()) <= allowed, statuses)
+        self.assertEqual(statuses['integrated'], 'COMPONENTS_VERIFIED')
+        profiles_md = self._read('docs/integration/PROFILES.md')
+        for word in ('VERIFIED_DEVICE', 'COMPONENTS_VERIFIED', 'VERIFIED_OFFLINE', 'BLOCKED',
+                     'EXPERIMENTAL'):
+            self.assertIn(word, profiles_md, word)
+        row = next(line for line in profiles_md.splitlines()
+                   if line.startswith('| `integrated` |'))
+        self.assertIn('COMPONENTS_VERIFIED', row)
+        self.assertIn('2059c73d', row)
+        self.assertIn('VERIFIED_OFFLINE', row)
+        self.assertIn('VERIFIED_DEVICE', row)
+        self.assertRegex(row, r'2059c73d[^|]*`VERIFIED_DEVICE`|`VERIFIED_DEVICE`[^|]*2059c73d')
+        self.assertNotIn('| `VERIFIED_DEVICE` (QA 2026-12-14', row)
+
+    def test_subsystem_status_ties_verified_device_to_old_image(self):
+        doc = self._read('docs/integration/SUBSYSTEM_STATUS.md')
+        self.assertIn('2059c73d', doc)
+        self.assertIn('VERIFIED_OFFLINE', doc)
+        self.assertIn('hardware regression', doc)
+        self.assertIn('QEMU virt adversary PASS', doc)
+        self.assertIn('COMPONENTS_VERIFIED', doc)
+        self.assertNotIn('QEMU harness not run', doc)
+        self.assertNotIn('239 tests', doc)
+        self.assertNotIn('not yet been run', doc)
+
+    def test_pipeline_and_cache_docs_match_shared_cache_reality(self):
+        pipeline = self._read('docs/integration/BUILD_PIPELINE.md')
+        self.assertIn('cache.shared_src', pipeline)
+        self.assertIn('shared read-only', pipeline)
+        self.assertIn('tracked_diff_sha256', pipeline)
+        self.assertIn('preprocessed', pipeline)
+        self.assertNotIn('no shared or\npre-patched source tree is ever read', pipeline)
+        self.assertNotIn('QEMU is not installed on the integration host', pipeline)
+        self.assertIn('compiled predicate harness', pipeline.lower())
+        cache = self._read('docs/integration/BUILD_CACHE_ARCHITECTURE.md')
+        for needle in ('tree_sha256', 'full-tree', 'digest', 'sanitized', 'host-tool',
+                       'least-recently-used', 'works outside git'):
+            self.assertIn(needle, cache, needle)
+
+    def test_qa_runbook_contracts_and_stale_count(self):
+        runbook = self._read('tools/qa/FIRST_USE_RUNBOOK.md')
+        readme = self._read('tools/qa/README.md')
+        self.assertNotIn('172 tests', runbook)
+        self.assertNotIn('`FAIL`/`BLOCKED` sessions are terminal', runbook)
+        for text in (runbook, readme):
+            self.assertIn('pauses', text)
+            self.assertIn('reboot_android', text)
+            self.assertIn('fresh', text)
+            self.assertIn('UNCONFIRMED', text)
+        self.assertIn('paused_before_recovery', runbook)
+        self.assertIn('paused_before_recovery', readme)
+
 if __name__ == '__main__':
     unittest.main()
