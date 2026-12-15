@@ -31,3 +31,4 @@ __pycache__/
 
 # QA framework session evidence (raw device logs); keep out of git
 /qa-evidence/
+/tools/qa/local.json

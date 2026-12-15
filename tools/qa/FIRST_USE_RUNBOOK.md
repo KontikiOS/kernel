@@ -28,7 +28,7 @@ Record the image SHA256 — it is the authorization digest used below.
 
 ## 1. Device baseline (operator)
 
-- Exactly one device attached: stock Android, serial `<device-serial-redacted>`,
+- Exactly one device attached: stock Android, the operator-supplied serial (`$KONTIKI_QA_SERIAL` or untracked `tools/qa/local.json`),
   `ro.product.model=Kon_Tiki2`, `sys.boot_completed=1` (build `13752`).
 - NCM watcher running as in the verified setups (`tools/boot/watch_ncm_ssh.sh`
   on the reader port, default USB port `3-3`); ssh key + known_hosts for
@@ -42,7 +42,7 @@ Record the image SHA256 — it is the authorization digest used below.
 SHA=$(sha256sum build/integrated/boot/kontiki2-integrated.img | cut -d' ' -f1)
 python3 tools/qa/qa.py plan --profile integrated \
     --image build/integrated/boot/kontiki2-integrated.img \
-    --expected-sha256 "$SHA" --expected-serial <device-serial-redacted> \
+    --expected-sha256 "$SHA" --expected-serial "$KONTIKI_QA_SERIAL" \
     --kernel-config build/integrated/out/.config \
     --build-manifest build/integrated/manifest.json \
     --out qa-plan-integrated.json
@@ -67,7 +67,7 @@ python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
 ```
 
 The framework boots a hash-verified snapshot of the image with
-`fastboot -s <device-serial-redacted> boot …` (RAM-only), collects the read-only evidence
+`fastboot -s "$KONTIKI_QA_SERIAL" boot …` (RAM-only), collects the read-only evidence
 allowlist, soaks 3×60 s, then asks the operator prompts. **During each
 prompt the operator performs the action first, then answers:**
 

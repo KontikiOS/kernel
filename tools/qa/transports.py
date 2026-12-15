@@ -226,7 +226,7 @@ class MockTransport:
 
     # -- helpers ---------------------------------------------------------
     def _serial(self):
-        return self.meta.get("serial", "<device-serial-redacted>")
+        return self.meta.get("serial", "QA-TEST-0001")
 
     # -- interface ---------------------------------------------------------
     def host_usb_id(self):

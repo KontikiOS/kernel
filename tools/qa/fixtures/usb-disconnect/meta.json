@@ -1,1 +1,1 @@
-{"serial": "<device-serial-redacted>", "disconnect_after_boot": true, "usb_after_disconnect": "none"}
+{"serial": "QA-TEST-0001", "disconnect_after_boot": true, "usb_after_disconnect": "none"}

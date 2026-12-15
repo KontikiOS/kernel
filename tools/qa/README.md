@@ -68,7 +68,7 @@ experimental-eink). Unknown profiles default to the stricter class.
 python3 tools/qa/qa.py plan --profile integrated \
     --image build/integrated/boot/kontiki2-integrated.img \
     --expected-sha256 $(sha256sum build/integrated/boot/kontiki2-integrated.img | cut -d' ' -f1) \
-    --expected-serial <device-serial-redacted> \
+    --expected-serial "$KONTIKI_QA_SERIAL" \
     --kernel-config build/integrated/out/.config \
     --build-manifest build/integrated/manifest.json \
     --out qa-plan-integrated.json
@@ -107,7 +107,7 @@ Exit codes: `0` PASS (or valid dry-run), `1` FAIL, `2` refused/usage,
   "profile": "integrated",
   "image": "build/integrated/boot/kontiki2-integrated.img",
   "expected_sha256": "<64 hex>",
-  "expected_serial": "<device-serial-redacted>",
+  "expected_serial": "<operator-supplied; never commit a real serial>",
   "kernel_config": "build/integrated/out/.config",
   "build_manifest": "build/integrated/manifest.json",
   "steps": [

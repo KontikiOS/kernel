@@ -985,7 +985,16 @@ def cmd_profiles(args):
     return 0
 
 
+def _local_serial(cli):
+    """Real device serial is never tracked: CLI, then env, then untracked local.json."""
+    if cli:
+        return cli
+    if os.environ.get("KONTIKI_QA_SERIAL"):
+        return os.environ["KONTIKI_QA_SERIAL"]
+    f = HERE / "local.json"
+    return json.loads(f.read_text()).get("expected_serial") if f.exists() else None
 def cmd_plan(args):
+    args.expected_serial = _local_serial(args.expected_serial)
     info = profile_info(args.profile)
     plan = {"profile": args.profile, "image": args.image,
             "expected_sha256": args.expected_sha256 or None,
@@ -1141,7 +1150,8 @@ def build_parser():
     s.add_argument("--profile", required=True)
     s.add_argument("--image", required=True)
     s.add_argument("--expected-sha256")
-    s.add_argument("--expected-serial", default="<device-serial-redacted>")
+    s.add_argument("--expected-serial", default=None,
+                   help="operator-supplied device serial; else $KONTIKI_QA_SERIAL or untracked tools/qa/local.json {\"expected_serial\": ...}")
     s.add_argument("--kernel-config")
     s.add_argument("--build-manifest")
     s.add_argument("--out", default="qa-plan.json")

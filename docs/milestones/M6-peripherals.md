@@ -1,7 +1,7 @@
 # M6 — Frontlight, Buttons and Power-Button LED
 
 Linux 6.12 RAM-only bring-up for the ONYX BOOX Kon-Tiki 2. Hardware validation
-completed on the physical unit (`<device-serial-redacted>`, stock Android `13752`).
+completed on the physical unit (`<serial redacted>`, stock Android `13752`).
 
 ## Evidence and limits
 

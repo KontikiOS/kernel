@@ -2,7 +2,7 @@
   "profile": "integrated",
   "image": "build/integrated/boot/kontiki2-integrated.img",
   "expected_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "expected_serial": "<device-serial-redacted>",
+  "expected_serial": "QA-TEST-0001",
   "kernel_config": "build/integrated/out/.config",
   "build_manifest": "build/integrated/manifest.json",
   "comment": "Replace expected_sha256 with the release image digest (kbuild manifest / SHA256SUMS) before any run. Dry-run prints the match state; mock and real runs refuse to boot unless the image file exists and its snapshot SHA256 equals expected_sha256 (a real run additionally requires --authorize-sha256 to equal it exactly).",

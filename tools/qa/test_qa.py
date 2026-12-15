@@ -20,7 +20,7 @@ import qa                      # noqa: E402
 import transports as T         # noqa: E402
 
 FIXTURES = HERE / "fixtures"
-SERIAL = "<device-serial-redacted>"
+SERIAL = "QA-TEST-0001"
 
 
 def make_config(path, profile):
@@ -33,6 +33,22 @@ def make_config(path, profile):
         syms += [s.split("=", 1)[0] for s in pol["storage_requires_config"]]
     Path(path).write_text("".join(f"{s}=y\n" for s in syms))
     return str(path)
+
+
+class QaSerialSourceTest(unittest.TestCase):
+    def test_serial_comes_from_operator_not_source(self):
+        import os
+        self.assertEqual(qa._local_serial("CLI-1"), "CLI-1")
+        old = os.environ.pop("KONTIKI_QA_SERIAL", None)
+        try:
+            os.environ["KONTIKI_QA_SERIAL"] = "ENV-1"
+            self.assertEqual(qa._local_serial(None), "ENV-1")
+        finally:
+            os.environ.pop("KONTIKI_QA_SERIAL", None)
+            if old is not None:
+                os.environ["KONTIKI_QA_SERIAL"] = old
+        src = (HERE / "qa.py").read_text()
+        self.assertNotIn('default="9', src)
 
 
 class QaProfileClassTest(unittest.TestCase):
