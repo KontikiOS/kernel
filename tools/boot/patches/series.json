@@ -61,7 +61,7 @@
   },
   {
    "file": "0006-power-supply-qcom-pm660-fg-monitor.patch",
-   "sha256": "d8e09900652a15c895af1a1874f81333f0adccc73dd365789c6408d017309788",
+   "sha256": "251933a17604e91d0f5640abeeca9365d5117d55c9be93a1c3fdc179bdb0b134",
    "groups": [
     "battery"
    ],
@@ -125,7 +125,7 @@
   },
   {
    "file": "0013-ASoC-codecs-add-aw88194-smart-amplifier.patch",
-   "sha256": "75e583e0a2d585939d52ea7702009407fe24decde0f4ad5f35f6ce5bb10492a5",
+   "sha256": "c7b15a2a277838b312371e85dedbf7845b574bfe48a284d3f4a085dec487228f",
    "groups": [
     "audio"
    ],
@@ -143,7 +143,7 @@
   },
   {
    "file": "0015-drm-panel-onyx-k2-eink-link.patch",
-   "sha256": "4798439f2c813add49be1ff10ad6e7c62ce0c7092bcecfd4899665621296490f",
+   "sha256": "2fafdf12a8a06bc982332564993dd24c635e26f52d8feba526f59879248879cb",
    "groups": [
     "eink"
    ],

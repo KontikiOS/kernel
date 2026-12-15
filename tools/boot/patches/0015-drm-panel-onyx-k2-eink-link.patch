@@ -54,7 +54,7 @@ new file mode 100644
 index 0000000..b5ddaf8
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-onyx-k2-link.c
-@@ -0,0 +1,786 @@
+@@ -0,0 +1,840 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Onyx Boox Kon-Tiki 2 e-ink wire link (EXPERIMENTAL, OFFLINE only).
@@ -364,27 +364,36 @@ index 0000000..b5ddaf8
 + */
 +static int k2_rails_down(struct k2_link *ctx)
 +{
-+	int v, ret = 0, disable_ret = 0;
-+	bool bits_off;
++	int v = -1, ret = 0, disable_ret = 0;
++	bool bits_off = true;
 +
 +	lockdep_assert_held(&ctx->lock);
-+	if (!ctx->rails_up)
++	if (!ctx->rails_up && !ctx->v3p3_on)
 +		return 0;
 +
-+	if (max_enable_bits(ctx, 0, MAX_VCOM_EN) ||
-+	    max_enable_bits(ctx, 0, MAX_EN))
-+		ret = -EIO;
-+	v = max_read(ctx, MAX_ENABLE);
-+	bits_off = v >= 0 && !(v & (MAX_EN | MAX_VCOM_EN));
-+	if (!bits_off)
-+		dev_err(ctx->dev, "MAX17135 ENABLE=0x%x after rails-off\n", v);
-+	msleep(MAX_WAIT_MS);
++	if (ctx->rails_up) {
++		if (max_enable_bits(ctx, 0, MAX_VCOM_EN)) {
++			dev_err(ctx->dev, "MAX17135 VCOM_EN clear failed\n");
++			ret = -EIO;
++		}
++		if (max_enable_bits(ctx, 0, MAX_EN)) {
++			dev_err(ctx->dev, "MAX17135 EN clear failed\n");
++			ret = -EIO;
++		}
++		v = max_read(ctx, MAX_ENABLE);
++		bits_off = v >= 0 && !(v & (MAX_EN | MAX_VCOM_EN));
++		if (!bits_off)
++			dev_err(ctx->dev, "MAX17135 ENABLE=0x%x after rails-off\n", v);
++		msleep(MAX_WAIT_MS);
++	}
 +	if (ctx->v3p3_on) {
 +		disable_ret = regulator_disable(ctx->v3p3);
-+		if (disable_ret)
++		if (disable_ret) {
 +			dev_err(ctx->dev, "MAX17135 V3P3 off failed: %d\n", disable_ret);
-+		else
++			ret = -EIO;
++		} else {
 +			ctx->v3p3_on = false;
++		}
 +	}
 +
 +	if (!bits_off) {
@@ -392,8 +401,11 @@ index 0000000..b5ddaf8
 +			v, disable_ret);
 +		return -EIO;
 +	}
-+	if (ret || disable_ret)
-+		dev_warn(ctx->dev, "MAX17135 ENABLE clear but power-down reported errors\n");
++	if (ret || disable_ret || ctx->v3p3_on) {
++		dev_err(ctx->dev, "MAX17135 rails-off not confirmed (error %d)\n",
++			ret ? ret : disable_ret);
++		return -EIO;
++	}
 +	ctx->rails_up = false;
 +	hv_on = false;
 +	dev_info(ctx->dev, "MAX17135 rails down\n");
@@ -537,9 +549,11 @@ index 0000000..b5ddaf8
 +	struct k2_link *ctx = container_of(to_delayed_work(work), struct k2_link, hv_timeout);
 +
 +	mutex_lock(&ctx->lock);
-+	if (ctx->rails_up) {
-+		dev_warn(ctx->dev, "HV on longer than %u ms: forcing rails off\n", hv_max_ms);
-+		gpiod_set_value_cansleep(ctx->mode0, 0);
++	if (ctx->rails_up || ctx->v3p3_on) {
++		if (ctx->rails_up) {
++			dev_warn(ctx->dev, "HV on longer than %u ms: forcing rails off\n", hv_max_ms);
++			gpiod_set_value_cansleep(ctx->mode0, 0);
++		}
 +		k2_rails_down_retry(ctx);
 +	}
 +	mutex_unlock(&ctx->lock);
@@ -636,10 +650,17 @@ index 0000000..b5ddaf8
 +				dev_warn(ctx->dev, "hv=0: V3P3 on failed (%d): pre-flight skipped\n", ret);
 +				ret = 0;
 +			} else {
++				ctx->v3p3_on = true;
 +				/* hv off: the same pre-flight checks, read-only */
 +				ret = k2_pmic_check(ctx);
-+				if (regulator_disable(ctx->v3p3))
-+					dev_warn(ctx->dev, "hv=0: V3P3 off failed\n");
++				if (regulator_disable(ctx->v3p3)) {
++					dev_err(ctx->dev, "hv=0: V3P3 off failed: retrying\n");
++					mod_delayed_work(system_wq, &ctx->hv_timeout,
++							 msecs_to_jiffies(100));
++					mutex_unlock(&ctx->lock);
++					return -EIO;
++				}
++				ctx->v3p3_on = false;
 +				dev_info(ctx->dev, "hv=0: rails stay off; MAX17135 pre-flight %s (%d)\n",
 +					 ret ? "FAILED (expected until DVR is confirmed)" : "ok", ret);
 +				ret = 0;
@@ -674,6 +695,7 @@ index 0000000..b5ddaf8
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
++	gpiod_set_value_cansleep(ctx->mode0, 0);
 +	ret = k2_rails_down(ctx);
 +	if (ret) {
 +		dev_err(ctx->dev, "rails off not confirmed on unprepare: keeping bridge powered for retry\n");
@@ -700,7 +722,7 @@ index 0000000..b5ddaf8
 +	struct i2c_client *c;
 +
 +	if (!np)
-+		return ERR_PTR(dev_err_probe(dev, -EINVAL, "missing %s\n", prop));
++		return ERR_PTR(dev_err_probe(dev, -ENODEV, "missing %s\n", prop));
 +	c = of_find_i2c_device_by_node(np);
 +	of_node_put(np);
 +	return c ? c : ERR_PTR(-EPROBE_DEFER);
@@ -754,29 +776,51 @@ index 0000000..b5ddaf8
 +
 +	/* all off / asserted: the bridge is unpowered at boot */
 +	ctx->osc = devm_gpiod_get(dev, "osc", GPIOD_OUT_LOW);
++	if (IS_ERR(ctx->osc))
++		return dev_err_probe(dev, PTR_ERR(ctx->osc), "osc gpio\n");
 +	ctx->mode0 = devm_gpiod_get(dev, "mode0", GPIOD_OUT_LOW);
++	if (IS_ERR(ctx->mode0))
++		return dev_err_probe(dev, PTR_ERR(ctx->mode0), "mode0 gpio\n");
 +	ctx->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(ctx->reset))
++		return dev_err_probe(dev, PTR_ERR(ctx->reset), "reset gpio\n");
 +	ctx->vddc = devm_gpiod_get(dev, "vddc", GPIOD_OUT_LOW);
++	if (IS_ERR(ctx->vddc))
++		return dev_err_probe(dev, PTR_ERR(ctx->vddc), "vddc gpio\n");
 +	ctx->pwrgood = devm_gpiod_get(dev, "pmic-pwrgood", GPIOD_IN);
++	if (IS_ERR(ctx->pwrgood))
++		return dev_err_probe(dev, PTR_ERR(ctx->pwrgood), "pmic-pwrgood gpio\n");
 +	ctx->wakeup = devm_gpiod_get_optional(dev, "pmic-wakeup", GPIOD_OUT_LOW);
++	if (IS_ERR(ctx->wakeup))
++		return dev_err_probe(dev, PTR_ERR(ctx->wakeup), "pmic-wakeup gpio\n");
 +	ctx->vcom_ctrl = devm_gpiod_get_optional(dev, "pmic-vcom-ctrl", GPIOD_OUT_LOW);
-+	if (IS_ERR(ctx->osc) || IS_ERR(ctx->mode0) || IS_ERR(ctx->reset) ||
-+	    IS_ERR(ctx->vddc) || IS_ERR(ctx->pwrgood) ||
-+	    IS_ERR(ctx->wakeup) || IS_ERR(ctx->vcom_ctrl))
-+		return dev_err_probe(dev, -EINVAL, "gpios\n");
++	if (IS_ERR(ctx->vcom_ctrl))
++		return dev_err_probe(dev, PTR_ERR(ctx->vcom_ctrl), "pmic-vcom-ctrl gpio\n");
 +	if (!ctx->wakeup || !ctx->vcom_ctrl)
 +		dev_warn(dev, "MAX17135 wakeup/VCOM_CTRL pins not described\n");
-+	ctx->vdd1v8 = devm_regulator_get(dev, "vdd1v8");
-+	ctx->vddio = devm_regulator_get(dev, "vddio");
-+	ctx->v3p3 = devm_regulator_get(dev, "v3p3");
++	ctx->vdd1v8 = devm_regulator_get_optional(dev, "vdd1v8");
++	if (IS_ERR(ctx->vdd1v8))
++		return dev_err_probe(dev, PTR_ERR(ctx->vdd1v8), "vdd1v8 supply\n");
++	if (!ctx->vdd1v8)
++		return dev_err_probe(dev, -ENODEV, "missing required vdd1v8 supply\n");
++	ctx->vddio = devm_regulator_get_optional(dev, "vddio");
++	if (IS_ERR(ctx->vddio))
++		return dev_err_probe(dev, PTR_ERR(ctx->vddio), "vddio supply\n");
++	if (!ctx->vddio)
++		return dev_err_probe(dev, -ENODEV, "missing required vddio supply\n");
++	ctx->v3p3 = devm_regulator_get_optional(dev, "v3p3");
++	if (IS_ERR(ctx->v3p3))
++		return dev_err_probe(dev, PTR_ERR(ctx->v3p3), "v3p3 supply\n");
++	if (!ctx->v3p3)
++		return dev_err_probe(dev, -ENODEV, "missing required v3p3 supply\n");
 +	ctx->pclk = devm_clk_get_optional(dev, "pclk");
++	if (IS_ERR(ctx->pclk))
++		return dev_err_probe(dev, PTR_ERR(ctx->pclk), "pclk clock\n");
 +	ctx->byte = devm_clk_get_optional(dev, "byte");
-+	if (IS_ERR(ctx->pclk) || IS_ERR(ctx->byte))
-+		return dev_err_probe(dev, -EPROBE_DEFER, "link clocks\n");
++	if (IS_ERR(ctx->byte))
++		return dev_err_probe(dev, PTR_ERR(ctx->byte), "byte clock\n");
 +	if (!ctx->pclk || !ctx->byte)
 +		dev_warn(dev, "no DSI link clocks in DT: HV will be refused\n");
-+	if (IS_ERR(ctx->vdd1v8) || IS_ERR(ctx->vddio) || IS_ERR(ctx->v3p3))
-+		return dev_err_probe(dev, -EPROBE_DEFER, "supplies\n");
 +
 +	dsi->lanes = 2;
 +	dsi->format = MIPI_DSI_FMT_RGB888;
@@ -802,8 +846,13 @@ index 0000000..b5ddaf8
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
-+	if (k2_rails_down(ctx))
-+		dev_err(ctx->dev, "MAX17135 rails off not confirmed on remove\n");
++	gpiod_set_value_cansleep(ctx->mode0, 0);
++	if (k2_rails_down(ctx)) {
++		dev_err(ctx->dev, "MAX17135 rails off not confirmed on remove; keeping bridge powered for retry\n");
++		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
++		mutex_unlock(&ctx->lock);
++		return;
++	}
 +	k2_bridge_down(ctx);
 +	mutex_unlock(&ctx->lock);
 +	mipi_dsi_detach(dsi);
@@ -816,8 +865,13 @@ index 0000000..b5ddaf8
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
-+	if (k2_rails_down(ctx))
-+		dev_err(ctx->dev, "MAX17135 rails off not confirmed on shutdown\n");
++	gpiod_set_value_cansleep(ctx->mode0, 0);
++	if (k2_rails_down(ctx)) {
++		dev_err(ctx->dev, "MAX17135 rails off not confirmed on shutdown; keeping bridge powered\n");
++		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
++		mutex_unlock(&ctx->lock);
++		return;
++	}
 +	k2_bridge_down(ctx);
 +	mutex_unlock(&ctx->lock);
 +}

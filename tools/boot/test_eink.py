@@ -281,6 +281,49 @@ class TestDriverPatchInvariants(unittest.TestCase):
         self.assertIn('if (!bits_off) {', down)
         self.assertIn('if (ctx->v3p3_on) {', down)
 
+    def test_rails_down_attempts_both_clears_and_keeps_state_on_errors(self):
+        down = self.src.split('static int k2_rails_down(')[1].split('static void k2_rails_down_retry(')[0]
+        self.assertIn('if (max_enable_bits(ctx, 0, MAX_VCOM_EN))', down)
+        self.assertIn('if (max_enable_bits(ctx, 0, MAX_EN))', down)
+        self.assertIn('if (ret || disable_ret || ctx->v3p3_on)', down)
+        self.assertIn('ctx->v3p3_on = false;', down)
+        self.assertNotIn('if (ret || disable_ret)\n\t\tdev_warn', down)
+        hv0 = self.src.split('hv=0: rails stay off; MAX17135 pre-flight')[0]
+        self.assertIn('ctx->v3p3_on = true;', hv0)
+        self.assertIn('hv=0: V3P3 off failed: retrying', self.src)
+
+    def test_teardown_clears_md0_and_rearms_on_unconfirmed_rails(self):
+        for start, end in (
+            ('static int k2_link_unprepare(', 'static const struct drm_panel_funcs'),
+            ('static void k2_link_remove(', 'static void k2_link_shutdown'),
+            ('static void k2_link_shutdown(', 'static const struct of_device_id'),
+        ):
+            body = self.src.split(start, 1)[1].split(end, 1)[0]
+            clear = body.find('gpiod_set_value_cansleep(ctx->mode0, 0)')
+            down = body.find('k2_rails_down(ctx)')
+            self.assertNotEqual(clear, -1, start)
+            self.assertLess(clear, down, start)
+            self.assertIn('mod_delayed_work', body, start)
+        for start, end in (('static void k2_link_remove(', 'static void k2_link_shutdown'),
+                           ('static void k2_link_shutdown(', 'static const struct of_device_id')):
+            body = self.src.split(start, 1)[1].split(end, 1)[0]
+            self.assertRegex(body, r'if \(k2_rails_down\(ctx\)\) \{[^}]*return;[^}]*\}')
+
+    def test_probe_propagates_real_errors(self):
+        probe = self.src.split('static int k2_link_probe(')[1].split('static void k2_link_remove(')[0]
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->osc), "osc gpio', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->mode0), "mode0 gpio', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->reset), "reset gpio', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->vdd1v8)', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->vddio)', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->v3p3)', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->pclk)', probe)
+        self.assertIn('dev_err_probe(dev, PTR_ERR(ctx->byte)', probe)
+        self.assertIn('devm_regulator_get_optional', probe)
+        self.assertNotIn('dev_err_probe(dev, -EINVAL, "gpios', probe)
+        self.assertNotIn('dev_err_probe(dev, -EPROBE_DEFER, "supplies', probe)
+        self.assertNotIn('dev_err_probe(dev, -EPROBE_DEFER, "link clocks', probe)
+
     def test_dsi_post_disable_patch_is_series(self):
         patch = (PATCH_DIR / '0017-drm-msm-dsi-post-disable-only-powered.patch').read_text()
         self.assertIn('bool link_powered;', patch)
