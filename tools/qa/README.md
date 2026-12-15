@@ -144,7 +144,7 @@ reports BLOCKED with `recovery.status = pending_operator`.
 
 ## Checks
 
-`checks.py` maps resolved kbuild features to assertions and reports
+`qa_checks.py` maps resolved kbuild features to assertions and reports
 `PASS / FAIL / BLOCKED / SKIPPED / WAITING_FOR_USER`:
 
 - *All profiles*: artifact SHA, device identity, Android baseline, RAM-only

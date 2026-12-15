@@ -19,7 +19,7 @@ Safety invariants:
 - A real transport additionally requires the operator to authorize the exact
   profile + image SHA256 (and --supervised-ok for experimental profiles).
 - An exclusive flock on <out-root>/.device.lock serializes device access.
-- Missing evidence is BLOCKED, never PASS (checks.py).
+- Missing evidence is BLOCKED, never PASS (qa_checks.py).
 
 Exit codes: 0 PASS (or valid dry-run), 1 FAIL, 2 refused/usage,
 3 BLOCKED, 4 WAITING_FOR_USER, 130 aborted.
@@ -39,7 +39,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import checks as C          # noqa: E402
+import qa_checks as C          # noqa: E402
 import evidence as E        # noqa: E402
 import transports as T      # noqa: E402
 
