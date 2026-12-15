@@ -184,8 +184,11 @@ class TestPatchSeries(unittest.TestCase):
         for needle in ('IS_ENABLED(CONFIG_MMC_RO_GUARD_LOCKED) || READ_ONCE(mmc_ro_guard)',
                        'param_ops_bool_enable_only', 'config MMC_RO_GUARD_LOCKED', 'default y',
                        'MMC_IOC_CMD', 'EXT_CSD_PART_CONFIG', 'mmc_ro_guard_mrq_allowed',
-                       'ro_guard blocked CQE CMD44 at mrq layer'):
+                       'ro_guard blocked CQE CMD44 at mrq layer',
+                       'ro_guard blocked CMD6 without known MMC card'):
             self.assertIn(needle, txt, needle)
+        self.assertNotIn('MMC_BUS_TEST_W', txt)
+        self.assertNotIn('out_err:\n+\tif (!mmc_ro_guard_mrq_allowed', txt)
         # CMD44 is never sent by software in 6.12 (CQE hardware generates it
         # below the mrq layer); queued tasks are gated by MMC_DATA_WRITE, so
         # the mrq layer must block CMD44 unconditionally, not by arg bit.

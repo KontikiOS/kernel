@@ -42,7 +42,7 @@
   },
   {
    "file": "0004-mmc-add-fail-closed-read-only-guard.patch",
-   "sha256": "1c7c719a05a681fae964fdf7735f6f3a5c8f8493a42c4a47f403af33dd2852f7",
+   "sha256": "5f49e16e74f9b6c5320f579838fa73bf07fba3d37b548252d4ded12d4d448fd3",
    "groups": [
     "mmc-ro-guard"
    ],
