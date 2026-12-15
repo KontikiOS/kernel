@@ -93,17 +93,41 @@
    "status": "OFFLINE",
    "symbols": ["edt_ft5x06_ts_driver"]
   },
+  "touchscreen-legacy": {
+   "owns_nodes": ["touchscreen@08"],
+   "summary": "Base FT5436 driver without the later chip-id patch (ab98bf1 baseline for the l11-only experiment).",
+   "requires": ["peripherals"],
+   "config": ["touchscreen.config"],
+   "dt": ["frag-touchscreen"],
+   "patch_groups": ["touchscreen-legacy"],
+   "status": "OFFLINE",
+   "symbols": ["edt_ft5x06_ts_driver"]
+  },
+  "touchscreen-diag-legacy": {
+   "summary": "Legacy FT5436 reset-timing diagnostic (restored ab98bf1): after identify failure log rails/reset and retry 0xA3 with alternative reset timings; reset GPIO only, no QUP MMIO, no bus writes.",
+   "requires": ["touchscreen-legacy"],
+   "dt": ["frag-touchscreen-diag-legacy"],
+   "patch_groups": ["touchscreen-diag-legacy"],
+   "status": "OFFLINE"
+  },
   "touchscreen-diag": {
-   "summary": "FT5436 read-only diagnostic (patch 0020): timestamped raw TLMM 61/62/66/67, child and parent rail framework state and QUP I2C status around the unchanged probe sequence; adds no writes, no new GPIO/regulator actions.",
+   "summary": "Enhanced FT5436 diagnostic (patches 0019 chip-id + 0020): timestamped raw TLMM 61/62/66/67, rail framework state and QUP I2C status around the unchanged probe sequence; no new GPIO/regulator actions. tsdata->client is assigned before the first diag call (the earlier pre-iovcc NULL dereference is fixed); not booted since the fix.",
    "requires": ["touchscreen"],
    "dt": ["frag-touchscreen-diag"],
    "patch_groups": ["touchscreen-diag"],
    "status": "OFFLINE"
   },
   "touchscreen-stockseq": {
-   "summary": "FT5436 experiment: stock pre-power order (TLMM 61/62 switches and active-low reset released high before the PMIC rails are enabled). Requires touchscreen-diag.",
+   "summary": "FT5436 experiment: stock pre-power order (TLMM 61/62 switches and active-low reset released high before the PMIC rails are enabled) on the enhanced diagnostic variant.",
    "requires": ["touchscreen-diag"],
    "patch_groups": ["touchscreen-stockseq"],
+   "dt": ["frag-touchscreen-stockseq"],
+   "status": "OFFLINE"
+  },
+  "touchscreen-stockseq-legacy": {
+   "summary": "Controlled stock pre-power order experiment on the legacy l11-only baseline: TLMM 61/62 and active-low reset released high before the PMIC rails. Single added variable vs diag-touchscreen-l11.",
+   "requires": ["touchscreen-diag-legacy"],
+   "patch_groups": ["touchscreen-stockseq-legacy"],
    "dt": ["frag-touchscreen-stockseq"],
    "status": "OFFLINE"
   },
@@ -239,14 +263,25 @@
    "features": ["touchscreen"]
   },
   "diag-touchscreen": {
-   "summary": "experimental-touchscreen + reset-timing diagnostic. No storage.",
+   "summary": "experimental-touchscreen + enhanced FT5436 diagnostic (0015+0016), l11 1.80 V. Enhanced variant; do not boot without review. No storage.",
    "status": "EXPERIMENTAL",
    "features": ["touchscreen-diag"]
   },
+  "diag-touchscreen-l11": {
+   "summary": "Minimal FT5436 l11 experiment: last successfully booted diagnostic profile (ab98bf1/3e1f5c94) + pm660_l11 floor 1.80 V only. Legacy reset-timing diag, no QUP MMIO, no stockseq. No storage.",
+   "status": "EXPERIMENTAL",
+   "model": "ONYX BOOX Kon-Tiki 2 (diag-touchscreen)",
+   "features": ["touchscreen-diag-legacy"]
+  },
   "diag-touchscreen-stockseq": {
-   "summary": "diag-touchscreen + stock pre-power reset/switch sequence (experimental A/B vs diag-touchscreen). No storage.",
+   "summary": "diag-touchscreen + stock pre-power reset/switch sequence (enhanced diagnostic variant, not the minimal controlled experiment). No storage.",
    "status": "EXPERIMENTAL",
    "features": ["touchscreen-stockseq"]
+  },
+  "diag-touchscreen-l11-stockseq": {
+   "summary": "diag-touchscreen-l11 + stock pre-power reset/switch sequence only (controlled single-variable experiment, not booted). No storage.",
+   "status": "EXPERIMENTAL",
+   "features": ["touchscreen-stockseq-legacy"]
   },
   "experimental-battery": {
    "summary": "peripherals + monitor-only fuel gauge/RRADC. No charger driver, no storage.",

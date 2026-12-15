@@ -16,6 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 SUITES = [ROOT / 'tools' / 'boot', ROOT / 'tools' / 'kbuild', ROOT / 'tools' / 'qa']
 
 
+def _purge_suite_modules():
+    """Unload top-level modules loaded from the tools/ suites.
+
+    Suites use colliding bare module names (e.g. both tools/kbuild and
+    tools/qa provide `checks`); without purging between suites the later
+    suite silently imports the earlier suite's module from sys.modules.
+    """
+    tools_dir = ROOT / 'tools'
+    for name, mod in list(sys.modules.items()):
+        mod_file = getattr(mod, '__file__', None)
+        if mod_file and Path(mod_file).resolve().is_relative_to(tools_dir):
+            del sys.modules[name]
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--tier', choices=('full', 'static'), default='full')
@@ -25,6 +39,7 @@ def main():
     total = failed = 0
     skipped = []
     for suite in SUITES:
+        _purge_suite_modules()
         sys.path.insert(0, str(suite))
         loader = unittest.TestLoader()
         tests = loader.discover(str(suite), top_level_dir=str(suite))

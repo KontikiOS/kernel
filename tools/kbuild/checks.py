@@ -32,14 +32,18 @@ def dtb_generic(plan, root, doc):
         n = nodes.get(name)
         if n is not None and dt.status(n) == 'okay':
             errs.append(f'{n.path} must stay disabled in every profile')
+    node_owners = {}
     for f, spec in doc['features'].items():
         for name in spec.get('owns_nodes', []):
-            n = nodes.get(name)
-            on = n is not None and dt.status(n) == 'okay'
-            if f in plan.features and not on:
-                errs.append(f'feature {f}: node {name} missing or disabled')
-            if f not in plan.features and on:
-                errs.append(f'node {name} is enabled but feature {f} is not selected')
+            node_owners.setdefault(name, []).append(f)
+    for name, owners in node_owners.items():
+        n = nodes.get(name)
+        on = n is not None and dt.status(n) == 'okay'
+        selected = [f for f in owners if f in plan.features]
+        if selected and not on:
+            errs.append(f'feature {selected[0]}: node {name} missing or disabled')
+        if on and not selected:
+            errs.append(f'node {name} is enabled but no owning feature is selected ({", ".join(owners)})')
     for line, uses in sorted(dt.gpio_claims(root).items()):
         if len({u[0] for u in uses}) > 1:
             errs.append(f'TLMM gpio{line} claimed by several consumers: {uses}')

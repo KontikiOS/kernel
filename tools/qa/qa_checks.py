@@ -16,7 +16,8 @@ PASS, FAIL, BLOCKED, SKIPPED, WAITING = "PASS", "FAIL", "BLOCKED", "SKIPPED", "W
 class Ctx:
     def __init__(self, profile, features, evidence, config_symbols, policy,
                  cmdline_expected, steps, user_answers, user_step_ids,
-                 device_expected, device_observed, image_match, soak_requested):
+                 device_expected, device_observed, image_match, soak_requested,
+                 allow_forbid_config=()):
         self.profile = profile
         self.features = set(features)
         self.evidence = evidence or {}          # name -> text | None
@@ -30,6 +31,7 @@ class Ctx:
         self.device_observed = device_observed
         self.image_match = image_match          # True|False|None
         self.soak_requested = soak_requested or 0
+        self.allow_forbid_config = set(allow_forbid_config or ())
 
 
 def _r(cid, status, detail, refs=()):
@@ -73,7 +75,9 @@ def _user_check(ctx, cid, prompt_id, ok_detail, dep_status=None, dep_name="prere
     if dep_status == FAIL:
         return _r(cid, BLOCKED, f"blocked by failed {dep_name}", [])
     if prompt_id not in ctx.user_step_ids:
-        return _r(cid, SKIPPED, "user step not in plan")
+        # A required visual confirmation absent from the plan is missing
+        # evidence (BLOCKED), never a neutral SKIPPED that lets PASS through.
+        return _r(cid, BLOCKED, f"required operator step not in plan: {prompt_id}")
     ans = ctx.user_answers.get(prompt_id)
     if ans is True:
         return _r(cid, PASS, ok_detail)
@@ -115,6 +119,8 @@ def run_checks(ctx):
         out.append(_r("android_baseline", PASS if step_ok("android_baseline") else FAIL,
                       "stock Android Kon_Tiki2 baseline before boot" if step_ok("android_baseline")
                       else "stock Android baseline check failed"))
+    elif "boot" in steps:
+        out.append(_r("android_baseline", BLOCKED, "android_baseline step missing before boot"))
     out.append(_r("boot_ram_only", PASS if step_ok("boot") else (FAIL if step_failed("boot") else BLOCKED),
                   "fastboot boot (RAM only; transport has no flash/erase verb)"))
     if step_ok("wait_ssh"):
@@ -127,43 +133,71 @@ def run_checks(ctx):
 
     # --- generic device health ---------------------------------------------
     b = _need(ctx, "kernel_cmdline", "cmdline")
-    if b:
-        out.append(b)
+    if b or not (ev.get("cmdline") or "").strip():
+        out.append(b or _r("kernel_cmdline", BLOCKED, "empty cmdline evidence", ["cmdline"]))
     else:
-        cmd = ev["cmdline"]
-        bad = [t for t in ctx.cmdline_expected if t not in cmd]
-        if "mmc_core.ro_guard=" in cmd:
-            bad.append("mmc_core.ro_guard= (must not be on cmdline)")
+        tokens = ev["cmdline"].split()
+        bad = [t for t in ctx.cmdline_expected if t not in tokens]
+        # Exact-token/prefix semantics (kbuild forbid_cmdline), never substring:
+        # `xsystemd.gpt_auto=0evil` must not satisfy `systemd.gpt_auto=0`.
+        forbid_prefixes = ctx.policy.get("forbid_cmdline") or ["mmc_core.ro_guard", "systemd.restore_state=1"]
+        for tok in tokens:
+            if any(tok == p or tok.startswith(p + "=") for p in forbid_prefixes):
+                bad.append(f"forbidden cmdline token {tok}")
         out.append(_r("kernel_cmdline", FAIL if bad else PASS,
                       "; ".join(bad) if bad else "cmdline tokens as expected by profile", ["cmdline"]))
 
     if ctx.config is None:
         out.append(_r("kernel_config_policy", BLOCKED, "kernel config evidence missing"))
+    elif not ctx.policy.get("debian_required_config"):
+        # Fail closed: without the kbuild policy this check proves nothing
+        # (an unresolved profile must not PASS on an empty policy).
+        out.append(_r("kernel_config_policy", BLOCKED, "kernel config policy unavailable"))
     else:
+        def _req(entry, default="y"):
+            name, _eq, val = str(entry).partition("=")
+            return name, val or default
         problems = []
-        req = list(ctx.policy.get("debian_required_config", []))
+        for entry in ctx.policy.get("debian_required_config", []):
+            sym, want = _req(entry)
+            if ctx.config.get(sym) != want:
+                problems.append(f"{sym}!={want}")
         if "emmc-ro" in F:
-            req += ctx.policy.get("storage_requires_config", [])
-        for ent in req:  # policy entries are "CONFIG_X=val" strings
-            sym, _, want = ent.partition("=")
-            if ctx.config.get(sym) != (want or "y"):
-                problems.append(f"{sym}!={want or 'y'}")
-        for sym, why in ctx.policy.get("forbid_config", {}).items():
-            if isinstance(why, dict):
-                continue
-            if ctx.config.get(sym) == "y" and not (ctx.profile == "experimental-eink" and sym == "CONFIG_DRM"):
-                problems.append(f"forbidden {sym}")
-        out.append(_r("kernel_config_policy", FAIL if problems else PASS,
-                      ", ".join(problems) if problems else "config satisfies profiles.json policy",
-                      ["kernel_config"]))
+            if not ctx.policy.get("storage_requires_config"):
+                out.append(_r("kernel_config_policy", BLOCKED,
+                              "storage config policy unavailable", ["kernel_config"]))
+                problems = None
+            else:
+                for entry in ctx.policy.get("storage_requires_config", []):
+                    sym, want = _req(entry)
+                    if ctx.config.get(sym) != want:
+                        problems.append(f"{sym}!={want}")
+        if problems is not None:
+            if "emmc-ro" not in F:
+                for entry in ctx.policy.get("no_storage_forbids_config", []):
+                    sym, _w = _req(entry)
+                    if ctx.config.get(sym) == "y":
+                        problems.append(f"forbidden without storage profile {sym}")
+            for sym, _why in ctx.policy.get("forbid_config", {}).items():
+                allowed = sym in ctx.allow_forbid_config or \
+                    (ctx.profile == "experimental-eink" and sym == "CONFIG_DRM")
+                if ctx.config.get(sym) == "y" and not allowed:
+                    problems.append(f"forbidden {sym}")
+            if ctx.config.get("CONFIG_CHARGER_QCOM_SMB2") == "y" and "charger-monitor" not in F:
+                problems.append("CONFIG_CHARGER_QCOM_SMB2=y only allowed in charging-monitor")
+            out.append(_r("kernel_config_policy", FAIL if problems else PASS,
+                          ", ".join(problems) if problems else "config satisfies profiles.json policy",
+                          ["kernel_config"]))
 
     b = _need(ctx, "dmesg_no_fatal", "dmesg")
-    if b:
-        out.append(b)
+    if b or not (ev.get("dmesg") or "").strip():
+        out.append(b or _r("dmesg_no_fatal", BLOCKED, "empty dmesg evidence", ["dmesg"]))
     else:
         d = ev["dmesg"]
-        hits = [p for p in (r"\bOops\b", r"BUG:", r"Kernel panic", r"ro_guard blocked")
-                if re.search(p, d)]
+        # `BUG:` stays case-sensitive: benign "Firmware Bug:" lines exist.
+        pats = [(r"\boops\b", re.I), (r"BUG:", 0), (r"kernel panic", re.I),
+                (r"ro_guard blocked", re.I), (r"unable to handle kernel .*dereference", re.I)]
+        hits = [p for p, flags in pats if re.search(p, d, flags)]
         out.append(_r("dmesg_no_fatal", FAIL if hits else PASS,
                       f"fatal patterns: {', '.join(hits)}" if hits else "no Oops/BUG/panic/ro_guard-blocked lines",
                       ["dmesg"]))
@@ -172,10 +206,22 @@ def run_checks(ctx):
     if b:
         out.append(b)
     else:
-        txt = ev["systemd_failed"].strip()
-        units = [ln for ln in txt.splitlines() if ln.strip() and "0 loaded units" not in ln]
-        out.append(_r("systemd_failed_empty", FAIL if units else PASS,
-                      f"{len(units)} failed unit(s)" if units else "no failed units", ["systemd_failed"]))
+        txt = ev["systemd_failed"]
+        m = re.search(r"__qa_systemctl_rc=(\d+)", txt)
+        if m is None:
+            # Empty/masked output (command missing or failed under `; true`)
+            # cannot prove "no failed units".
+            out.append(_r("systemd_failed_empty", BLOCKED,
+                          "systemctl rc marker missing; empty output is not proof of no failed units",
+                          ["systemd_failed"]))
+        elif m.group(1) != "0":
+            out.append(_r("systemd_failed_empty", BLOCKED,
+                          f"systemctl failed rc={m.group(1)}", ["systemd_failed"]))
+        else:
+            units = [ln for ln in txt.splitlines()
+                     if ln.strip() and "0 loaded units" not in ln and "__qa_systemctl_rc=" not in ln]
+            out.append(_r("systemd_failed_empty", FAIL if units else PASS,
+                          f"{len(units)} failed unit(s)" if units else "no failed units", ["systemd_failed"]))
 
     b = _need(ctx, "thermal_zones_plausible", "thermal")
     if b:
@@ -215,10 +261,11 @@ def run_checks(ctx):
         if b:
             out.append(b)
         else:
-            d = ev["dmesg"]
-            ok = "HS400" in d and "strobe" in d.lower()
+            hs_lines = [ln for ln in ev["dmesg"].splitlines() if "HS400" in ln]
+            ok = any("enhanced strobe" in ln.lower() and "enabled" in ln.lower()
+                     and "fail" not in ln.lower() for ln in hs_lines)
             out.append(_r("emmc_hs400", PASS if ok else FAIL,
-                          "HS400 enhanced strobe in dmesg" if ok else "no HS400/strobe line in dmesg",
+                          "HS400 enhanced strobe enabled in dmesg" if ok else "no successful HS400 enhanced-strobe line in dmesg",
                           ["dmesg"]))
 
     # --- peripherals -----------------------------------------------------------
@@ -342,14 +389,19 @@ def run_checks(ctx):
                           "RRADC IIO device present" if "rradc" in ev["iio"] else "no rradc IIO device",
                           ["iio"]))
         # active-charging guard
-        if ev.get("power_supply") is None:
+        if ev.get("power_supply") is None or not (ev.get("power_supply") or "").strip():
             out.append(_r("no_active_charging", BLOCKED, "missing diagnostic evidence: power_supply", ["power_supply"]))
         else:
             low = ev["power_supply"].lower()
             if "charger-monitor" in F:
+                # Heuristic only: psy text cannot prove the driver performed
+                # no control writes. The hard gate is config policy
+                # (CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL forbidden in
+                # every profile, SMB2=y only in charging-monitor).
                 bad = "active" in low and "smb2" in low
                 out.append(_r("no_active_charging", FAIL if bad else PASS,
-                              "SMB2 present in monitor-only mode" if "smb2" in low else "no SMB2 psy (monitor-only profile)",
+                              "SMB2 present, no active-charging marker in psy (config gate in kernel_config_policy)"
+                              if "smb2" in low else "no SMB2 psy (monitor-only profile)",
                               ["power_supply"]))
             else:
                 out.append(_r("no_active_charging", FAIL if "smb2" in low else PASS,
@@ -371,14 +423,19 @@ def run_checks(ctx):
         if b:
             out.append(b)
         else:
-            counts = []
+            counts, names = [], []
             for ln in ev["cpuidle"].splitlines():
                 m = re.search(r"states=([^\s]*)", ln)
                 if m:
-                    counts.append(len([s for s in m.group(1).split(",") if s]))
-            ok = bool(counts) and all(c == 1 for c in counts)
+                    here = [s for s in m.group(1).split(",") if s]
+                    counts.append(len(here))
+                    names += here
+            # Exactly one state *and* it must look like retention (WFI /
+            # *_SLEEP_0), not a single deep power-collapse state.
+            ok = bool(counts) and all(c == 1 for c in counts) and \
+                all(re.search(r"(?i)wfi|retention|sleep_0", n) for n in names)
             out.append(_r("cpuidle_retention_only", PASS if ok else FAIL,
-                          f"idle states per cpu={counts} (retention-only expects exactly 1)", ["cpuidle"]))
+                          f"idle states per cpu={counts} names={names} (retention-only expects exactly 1 retention state)", ["cpuidle"]))
         out.append(_r("no_suspend_run", SKIPPED, "suspend is forbidden by design in idle-safe; not run"))
 
     # --- wireless ---------------------------------------------------------------------
@@ -396,7 +453,8 @@ def run_checks(ctx):
         else:
             d = ev["dmesg"]
             low = d.lower()
-            fw_fail = "direct firmware load failed" in low
+            fw_fail = any(p in low for p in ("direct firmware load failed", "request_firmware failed",
+                                             "failed to load firmware", "firmware load failed"))
             markers = any(m in low for m in ("ath10k", "hci_qca", "wcn3990", "qca"))
             out.append(_r("wcn_firmware_ok", PASS if (markers and not fw_fail) else FAIL,
                           "firmware load failure" if fw_fail else ("WCN markers in dmesg" if markers else "no WCN/ath10k/hci markers"),
@@ -417,8 +475,8 @@ def run_checks(ctx):
     # --- eink ------------------------------------------------------------------------------
     if "eink-probe" in F or "eink" in F:
         b = _need(ctx, "hv_rails_disarmed", "regulators")
-        if b:
-            out.append(b)
+        if b or not (ev.get("regulators") or "").strip():
+            out.append(b or _r("hv_rails_disarmed", BLOCKED, "empty regulators evidence", ["regulators"]))
         else:
             bad = [ln.strip() for ln in ev["regulators"].splitlines()
                    if re.search(r"(?i)(vcom|hv_|max17135)", ln) and "enabled" in ln]
@@ -462,9 +520,13 @@ def run_checks(ctx):
 
     # --- recovery ------------------------------------------------------------------------------
     if "reboot_android" not in steps:
-        out.append(_r("return_to_android", SKIPPED, "reboot_android step not in plan"))
+        if step_ok("boot"):
+            out.append(_r("return_to_android", FAIL,
+                          "booted but reboot_android step not in plan; recovery to Android not attempted"))
+        else:
+            out.append(_r("return_to_android", SKIPPED, "reboot_android step not in plan"))
     elif step_ok("reboot_android"):
-        out.append(_r("return_to_android", PASS, "returned to stock Android (ADB boot_completed=1)"))
+        out.append(_r("return_to_android", PASS, "returned to stock Android (expected serial, Kon_Tiki2, boot_completed=1)"))
     elif step_failed("reboot_android"):
         out.append(_r("return_to_android", FAIL, steps["reboot_android"].get("detail", "reboot to Android failed")))
     else:

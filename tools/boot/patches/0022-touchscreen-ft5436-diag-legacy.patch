@@ -1,0 +1,60 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] touchscreen: edt-ft5x06: FT5436 reset-timing diagnostic
+
+Opt-in via DT property kontiki,ft5436-diag: after the stock-sequence identify
+fails, log rail/reset state and retry the 0xA3 read with alternative reset
+timings. No bus writes, no voltage changes.
+
+---
+--- a/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:16:52.223384294 +0100
++++ b/drivers/input/touchscreen/edt-ft5x06.c	2026-12-14 22:16:52.554900947 +0100
+@@ -943,6 +943,40 @@
+ 	return error;
+ }
+ 
++/*
++ * Kon-Tiki 2 diagnostic (DT "kontiki,ft5436-diag" only): after the stock
++ * sequence failed, log rail/reset state and retry the 0xA3 read after a few
++ * alternative reset timings. Read-only on the bus; only the reset GPIO moves.
++ */
++static void edt_ft5436_diag(struct edt_ft5x06_ts_data *tsdata)
++{
++	static const struct { u16 low_ms, wait_ms; } v[] = {
++		{ 20, 200 }, { 20, 1000 }, { 100, 500 }, { 300, 300 },
++	};
++	struct device *dev = &tsdata->client->dev;
++	unsigned int val;
++	int i, j, err = -ENODEV;
++
++	dev_info(dev, "ft5436-diag: vcc en=%d %d uV, iovcc en=%d %d uV, reset raw=%d\n",
++		 regulator_is_enabled(tsdata->vcc), regulator_get_voltage(tsdata->vcc),
++		 regulator_is_enabled(tsdata->iovcc), regulator_get_voltage(tsdata->iovcc),
++		 tsdata->reset_gpio ? gpiod_get_raw_value_cansleep(tsdata->reset_gpio) : -1);
++	for (i = 0; i < ARRAY_SIZE(v); i++) {
++		gpiod_direction_output_raw(tsdata->reset_gpio, 0);
++		msleep(v[i].low_ms);
++		gpiod_direction_output_raw(tsdata->reset_gpio, 1);
++		msleep(v[i].wait_ms);
++		for (j = 0; j < 3; j++) {
++			err = regmap_read(tsdata->regmap, FT5436_REG_CHIP_ID_LO, &val);
++			dev_info(dev, "ft5436-diag: low %u ms wait %u ms read %d: err %d val 0x%02x\n",
++				 v[i].low_ms, v[i].wait_ms, j, err, err ? 0 : val);
++			if (!err)
++				return;
++			msleep(50);
++		}
++	}
++}
++
+ static int edt_ft5436_identify(struct edt_ft5x06_ts_data *tsdata)
+ {
+ 	struct device *dev = &tsdata->client->dev;
+@@ -994,6 +1028,8 @@
+ 	if (error || !id_lo || !id_hi) {
+ 		dev_err(dev, "ft5436: chip not valid after %d tries: %d\n",
+ 			FT5436_PROBE_TRIES, error ? error : -ENODEV);
++		if (device_property_read_bool(dev, "kontiki,ft5436-diag"))
++			edt_ft5436_diag(tsdata);
+ 		return error ? error : -ENODEV;
+ 	}
+ 	dev_info(dev, "ft5436: chip type flags 0x%x\n", type_flags);

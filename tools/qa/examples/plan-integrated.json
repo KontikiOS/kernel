@@ -5,7 +5,7 @@
   "expected_serial": "<device-serial-redacted>",
   "kernel_config": "build/integrated/out/.config",
   "build_manifest": "build/integrated/manifest.json",
-  "comment": "Replace expected_sha256 with the release image digest (kbuild manifest / SHA256SUMS) before any run. Dry-run and mock runs tolerate a placeholder; a real run refuses unless --authorize-sha256 equals it exactly.",
+  "comment": "Replace expected_sha256 with the release image digest (kbuild manifest / SHA256SUMS) before any run. Dry-run prints the match state; mock and real runs refuse to boot unless the image file exists and its snapshot SHA256 equals expected_sha256 (a real run additionally requires --authorize-sha256 to equal it exactly).",
   "steps": [
     {"type": "android_baseline", "timeout_s": 30},
     {"type": "boot"},

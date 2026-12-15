@@ -40,13 +40,20 @@ no run described here has touched a physical device.
   `active_charging`, `dvfs_write`, `suspend`, `deep_idle` (and aliases) are
   rejected in every mode. E-Ink HV (stage H5) remains a separate, reviewed,
   supervised action — it is deliberately not a QA step.
-- **Exclusive device lock**: an `flock` on `<out-root>/.device.lock` for the
-  whole run; a second session is refused while one holds it.
+- **Exclusive device lock**: a machine-wide `flock`
+  (`$XDG_RUNTIME_DIR/kontikios-qa-device.lock`, override `QA_DEVICE_LOCK`)
+  plus the legacy `<out-root>/.device.lock`, for the whole run; a second
+  session is refused regardless of its `--out-root`.
 - **Missing diagnostics ⇒ BLOCKED, never PASS.** Every check that needs
   evidence it cannot see reports `BLOCKED`.
 - **Identity + artifact preflight before boot.** Image SHA256 mismatch or a
   serial that does not match `expected_serial` aborts the run before
-  `fastboot boot` (see tests: `fastboot_calls == []`).
+  `fastboot boot` (see tests: `fastboot_calls == []`). The boot step runs
+  from a session-dir snapshot whose own SHA256 is re-verified against the
+  authorized digest, and `RealTransport` pins adb/fastboot to the expected
+  serial (`-s`). A plan that boots must contain `android_baseline` before
+  `boot` and `reboot_android` after it, in canonical order, without
+  duplicates; a failed baseline refuses the boot.
 
 Safety classes per profile are in `qa_profiles.json`:
 `SAFE_READONLY` (recovery, base, peripherals, storage-ro, integrated,
@@ -77,7 +84,8 @@ python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
     --authorize-profile integrated --authorize-sha256 <sha> \
     --ssh-key ~/.ssh/id_ed25519 --known-hosts ~/.ssh/known_hosts --usb-port 3-3
 
-# resume: answered no/missing operator prompts, or an interrupted session
+# resume: only WAITING/BLOCKED sessions, promptly, same transport kind
+# (terminal PASS/FAIL and mock<->real provenance changes are refused)
 python3 tools/qa/qa.py resume --session qa-evidence/runs/<session> --mock <fixture>
 
 # compare two runs (exit 1 if any PASS -> FAIL/BLOCKED regression)
@@ -204,7 +212,14 @@ python3 tools/qa/test_qa.py            # or via tools/run_offline_tests.py
   by fixtures, but a kernel/debugfs format change will surface as
   BLOCKED/FAIL rather than a silent pass — by design.
 - Soak monotonicity uses the first token of `/proc/uptime` per sample.
-- On `resume` with a real transport the boot session is assumed still
-  alive (ssh is re-polled by later steps); a device that rebooted in the
-  meantime will surface as missing evidence / BLOCKED, not a guessed pass.
+- On `resume` with a real transport the boot session must still answer ssh
+  (probed before any prompt); evidence files are reused only when their
+  bytes hash to the SHA256 recorded at collection. Prompt promptly — do
+  not resume a session whose device state changed during the pause.
   Mock resume sets an explicit `booted` shim.
+- Evidence recorded before the 2026-12 audit has no `__qa_systemctl_rc=`
+  marker, so its `systemd_failed_empty` check is `BLOCKED` on resume
+  (fail-closed); start a fresh session for a verdict. See
+  [`QA_FRAMEWORK_AUDIT.md`](QA_FRAMEWORK_AUDIT.md) for the full audit and
+  [`FIRST_USE_RUNBOOK.md`](FIRST_USE_RUNBOOK.md) for the first supervised
+  integrated regression.

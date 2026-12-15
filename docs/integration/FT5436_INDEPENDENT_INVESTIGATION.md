@@ -10,6 +10,18 @@ variants and the next supervised hardware run.
 Evidence labels: `VERIFIED_SOURCE` (stock DTB/Image/disassembly/mainline source),
 `VERIFIED_DEVICE` (existing QA logs only), `INFERRED`, `UNKNOWN`.
 
+> **Hardware update (2026-12-15):** a supervised RAM-only boot of the enhanced
+> `diag-touchscreen` image `90f0f832…` (run4, logs in
+> `qa-evidence/touchscreen/run4-20261215T060929Z/`) completed `fastboot boot`
+> but produced no USB/NCM/ADB before the device was manually recovered to
+> Android `13752`. The offline regression investigation is in
+> [`FT5436_DIAG_REGRESSION.md`](FT5436_DIAG_REGRESSION.md): patch `0016` called
+> its early diagnostic before `tsdata->client` was assigned (verified source
+> defect), and the same defect existed in `eac02140…`. The plan below is
+> superseded by the minimal `diag-touchscreen-l11` image and the separate
+> `diag-touchscreen-l11-stockseq` controlled profile; **no further hardware
+> boot without explicit permission**.
+
 ## 1. What the `-ENXIO` actually proves
 
 `i2c_qup` returns `-ENXIO` only through `qup_i2c_wait_for_complete()`:
@@ -266,10 +278,15 @@ Preconditions: stock Android build `13752` confirmed before/after; `fastboot
 boot` RAM-only only; explicit timeouts; no flash/erase/eMMC writes; no bus scan,
 no voltage/delay blind sweeps, no firmware writes.
 
-1. **Run A — updated `diag-touchscreen`** (standard mainline sequence + l11
-   floor 1.8 V + enhanced read-only diagnostics). Compare directly with the
-   prior `-ENXIO` runs; the only functional change is l11 1.80 V (logging is
-   read-only).
+> Superseded 2026-12-15: do not boot the enhanced `diag-touchscreen`
+> (`90f0f832…`) or `diag-touchscreen-stockseq` images until re-reviewed; use
+> the minimal legacy-profile image `diag-touchscreen-l11` (and only after
+> permission). The text below is kept as the original offline plan.
+>
+> 1. **Run A — updated `diag-touchscreen`** (standard mainline sequence + l11
+>    floor 1.8 V + enhanced read-only diagnostics). Compare directly with the
+>    prior `-ENXIO` runs; the only functional change is l11 1.80 V (logging is
+>    read-only).
    - If chip ACKs / binds → **H2 (VDD/VCC/IOVCC voltage) proven**, finish touch
      validation (ID/FW/input, raw events, orientation) and keep the l11 fix.
    - If still NACK, read these lines before any further boot:

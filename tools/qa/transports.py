@@ -15,6 +15,7 @@ Safety by construction:
 - MockTransport replays a fixture directory; used by all offline tests.
 """
 import json
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -22,6 +23,27 @@ from pathlib import Path
 
 class TransportError(Exception):
     """A transport operation failed (device unreachable, timeout, rc != 0)."""
+
+
+_SERIAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_USB_PORT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_GETPROP_ALLOWLIST = {"sys.boot_completed", "ro.product.model"}
+
+
+def _validate_serial(serial):
+    if serial is not None and not _SERIAL_RE.fullmatch(str(serial)):
+        raise TransportError(f"invalid device serial: {serial!r}")
+    return serial
+
+
+def _validate_path_arg(value, what):
+    if value is None:
+        return None
+    s = str(value)
+    if not s or s.startswith("-") or any(c.isspace() or ord(c) < 32 for c in s):
+        raise TransportError(f"invalid {what}: {value!r}")
+    return s
 
 
 class RealTransport:
@@ -35,11 +57,17 @@ class RealTransport:
     name = "real"
     is_mock = False
 
-    def __init__(self, usb_port="3-3", ssh_key=None, known_hosts=None, host="192.168.249.2"):
+    def __init__(self, usb_port="3-3", ssh_key=None, known_hosts=None, host="192.168.249.2",
+                 expected_serial=None):
+        if not _USB_PORT_RE.fullmatch(str(usb_port)) or str(usb_port) in (".", ".."):
+            raise TransportError(f"invalid usb_port: {usb_port!r}")
+        if not _HOST_RE.fullmatch(str(host)):
+            raise TransportError(f"invalid ssh host: {host!r}")
         self.usb_port = usb_port
-        self.ssh_key = ssh_key
-        self.known_hosts = known_hosts
+        self.ssh_key = _validate_path_arg(ssh_key, "ssh key path")
+        self.known_hosts = _validate_path_arg(known_hosts, "known_hosts path")
         self.host = host
+        self.expected_serial = _validate_serial(expected_serial)
         self.calls = []
 
     # -- helpers ---------------------------------------------------------
@@ -49,9 +77,16 @@ class RealTransport:
             p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s)
         except subprocess.TimeoutExpired:
             raise TransportError(f"timeout after {timeout_s}s: {argv[0]} ...")
-        except FileNotFoundError:
-            raise TransportError(f"tool not found: {argv[0]}")
+        except (OSError, UnicodeDecodeError) as e:
+            raise TransportError(f"cannot run {argv[0]}: {e}")
         return p.returncode, p.stdout or "", p.stderr or ""
+
+    def _adb_prefix(self):
+        # Pin every device-scoped adb call to the authorized serial when one
+        # is known; `-d` alone would silently pick the first USB device.
+        if self.expected_serial:
+            return ["adb", "-s", self.expected_serial]
+        return ["adb", "-d"]
 
     def _ssh_argv(self, command):
         argv = ["ssh", "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
@@ -83,12 +118,21 @@ class RealTransport:
         return devs
 
     def adb_shell_getprop(self, prop):
-        rc, out, _ = self._run(["adb", "-d", "shell", "getprop", prop], timeout_s=10)
+        if prop not in _GETPROP_ALLOWLIST:
+            raise TransportError(f"getprop not allowlisted: {prop!r}")
+        rc, out, _ = self._run(self._adb_prefix() + ["shell", "getprop", prop], timeout_s=10)
         return out.strip() if rc == 0 else ""
 
     def fastboot_boot(self, image):
         # RAM-only by construction: the only fastboot verb this class knows.
-        rc, out, err = self._run(["fastboot", "boot", str(image)], timeout_s=120)
+        img = str(image)
+        if not img or img.startswith("-") or any(ord(c) < 32 for c in img):
+            raise TransportError(f"invalid boot image argument: {image!r}")
+        argv = ["fastboot"]
+        if self.expected_serial:
+            argv += ["-s", self.expected_serial]
+        argv += ["boot", img]
+        rc, out, err = self._run(argv, timeout_s=120)
         if rc != 0:
             raise TransportError(f"fastboot boot failed rc={rc}: {(err or out).strip()[:200]}")
 
@@ -100,6 +144,16 @@ class RealTransport:
             return False
 
     def ssh_run(self, key, command, timeout_s=30):
+        # Defense in depth: only the exact fixed strings from evidence.py's
+        # allowlist may reach ssh, whatever a caller (or a future step type)
+        # asks for. Internal fixed commands (`true`, reboot) bypass ssh_run.
+        try:
+            import evidence as _evidence
+        except Exception as e:  # fail closed if the allowlist is unavailable
+            raise TransportError(f"evidence allowlist unavailable: {e}")
+        allowed = {n: c for n, (c, _t) in _evidence.ITEMS.items() if c}
+        if allowed.get(key) != command:
+            raise TransportError(f"ssh command for {key!r} is not the allowlisted evidence command")
         rc, out, err = self._run(self._ssh_argv(command), timeout_s=timeout_s)
         if rc != 0:
             raise TransportError(f"ssh evidence {key!r} failed rc={rc}: {err.strip()[:200]}")
@@ -124,7 +178,7 @@ class RealTransport:
             elif saw_disconnect is False and time.time() > deadline - max(timeout_s - 30, 1):
                 raise TransportError("device stayed in NCM 30s after reboot command")
             try:
-                state = self._run(["adb", "-d", "get-state"], timeout_s=5)[1].strip()
+                state = self._run(self._adb_prefix() + ["get-state"], timeout_s=5)[1].strip()
             except TransportError:
                 state = ""
             if state == "device" and self.adb_shell_getprop("sys.boot_completed") == "1":
@@ -225,6 +279,8 @@ class MockTransport:
 
     def ssh_run(self, key, command, timeout_s=30):
         self.calls.append(("ssh_run", key))
+        if not re.fullmatch(r"[a-z0-9_]+", str(key)):
+            raise TransportError(f"invalid mock evidence key: {key!r}")
         if not self.booted or self.rebooted:
             raise TransportError("ssh not connected (mock)")
         if self.meta.get("abort_on_key") == key:

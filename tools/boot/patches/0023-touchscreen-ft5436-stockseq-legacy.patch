@@ -1,0 +1,94 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] touchscreen: FT5436 stock pre-power GPIO sequence (legacy baseline)
+
+OPT-IN EXPERIMENT ONLY (profile diag-touchscreen-l11-stockseq): same
+pre-power order experiment as 0017, applied to the legacy reset-timing
+diagnostic baseline (0005 + 0018) with no enhanced QUP diagnostics.
+No effect on any profile that does not set these DT properties.
+
+---
+--- a/drivers/regulator/fixed.c
++++ b/drivers/regulator/fixed.c
+@@ -296,7 +296,8 @@
+ 	 * The signal will be inverted by the GPIO core if flagged so in the
+ 	 * descriptor.
+ 	 */
+-	if (config->enabled_at_boot)
++	if (config->enabled_at_boot ||
++	    of_property_read_bool(pdev->dev.of_node, "kontiki,pre-power-gpio-high"))
+ 		gflags = GPIOD_OUT_HIGH;
+ 	else
+ 		gflags = GPIOD_OUT_LOW;
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -1368,6 +1368,7 @@
+ 	unsigned long irq_flags;
+ 	int error;
+ 	u32 report_rate;
++	bool ft5436_stockseq;
+ 
+ 	dev_dbg(&client->dev, "probing for EDT FT5x06 I2C\n");
+ 
+@@ -1402,6 +1403,8 @@
+ 	}
+ 
+ 	tsdata->max_support_points = chip_data->max_support_points;
++	ft5436_stockseq = chip_data->ft5436 &&
++		device_property_read_bool(&client->dev, "kontiki,ft5436-stockseq");
+ 
+ 	tsdata->vcc = devm_regulator_get(&client->dev, "vcc");
+ 	if (IS_ERR(tsdata->vcc))
+@@ -1417,6 +1420,28 @@
+ 		return error;
+ 	}
+ 
++	/*
++	 * Experimental stock sequence: onyx_tp_hw_init drives RSTN high and
++	 * both load-switch enables high before onyx_tp_power() enables the
++	 * PMIC rails. The regulators carry "kontiki,pre-power-gpio-high" in
++	 * the stockseq DTB; here the active-low reset pin is released (raw 1)
++	 * before regulator_enable().
++	 */
++	if (ft5436_stockseq) {
++		tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
++							     "reset",
++							     GPIOD_OUT_LOW);
++		if (IS_ERR(tsdata->reset_gpio)) {
++			error = PTR_ERR(tsdata->reset_gpio);
++			dev_err(&client->dev,
++				"Failed to request GPIO reset pin, error %d\n",
++				error);
++			return error;
++		}
++		dev_info(&client->dev,
++			 "ft5436-stockseq: reset released before rails\n");
++	}
++
+ 	error = regulator_enable(tsdata->iovcc);
+ 	if (error < 0) {
+ 		dev_err(&client->dev, "failed to enable iovcc: %d\n", error);
+@@ -1439,13 +1464,17 @@
+ 	if (error)
+ 		return error;
+ 
+-	tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
+-						     "reset", GPIOD_OUT_HIGH);
+-	if (IS_ERR(tsdata->reset_gpio)) {
+-		error = PTR_ERR(tsdata->reset_gpio);
+-		dev_err(&client->dev,
+-			"Failed to request GPIO reset pin, error %d\n", error);
+-		return error;
++	if (!tsdata->reset_gpio) {
++		tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
++							     "reset",
++							     GPIOD_OUT_HIGH);
++		if (IS_ERR(tsdata->reset_gpio)) {
++			error = PTR_ERR(tsdata->reset_gpio);
++			dev_err(&client->dev,
++				"Failed to request GPIO reset pin, error %d\n",
++				error);
++			return error;
++		}
+ 	}
+ 
+ 	tsdata->wake_gpio = devm_gpiod_get_optional(&client->dev,

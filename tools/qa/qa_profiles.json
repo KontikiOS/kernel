@@ -16,6 +16,8 @@
     "eink-probe":             {"safety": "SAFE_READONLY", "note": "stage-0 bus diagnostic, nothing powered, no DRM"},
     "experimental-touchscreen": {"safety": "SUPERVISED_EXPERIMENTAL"},
     "diag-touchscreen":       {"safety": "SUPERVISED_EXPERIMENTAL", "note": "read-only FT5436 diagnostic; the base driver still toggles reset and enables ts_vcc/ts_vdd"},
+    "diag-touchscreen-l11":   {"safety": "SUPERVISED_EXPERIMENTAL", "note": "minimal l11-only experiment: legacy reset-timing diag (booted before as 3e1f5c94) + pm660_l11 floor 1.80 V; base driver still toggles reset and enables ts_vcc/ts_vdd"},
+    "diag-touchscreen-l11-stockseq": {"safety": "SUPERVISED_EXPERIMENTAL", "note": "diag-touchscreen-l11 + stock pre-power order only (single-variable experiment); run only after diag-touchscreen-l11"},
     "diag-touchscreen-stockseq": {"safety": "SUPERVISED_EXPERIMENTAL", "note": "stock pre-power order experiment; changes GPIO/regulator order, A/B only after diag-touchscreen"},
     "experimental-dvfs-ro":   {"safety": "SUPERVISED_EXPERIMENTAL", "note": "read-only OSM/CPRh/PLL register reads; an external abort is possible, no writes, active scaling BLOCKED"},
     "experimental-wireless":  {"safety": "SUPERVISED_EXPERIMENTAL"},

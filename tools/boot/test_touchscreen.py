@@ -5,6 +5,8 @@
 """Offline checks for the Kon-Tiki 2 FT5436 touchscreen bring-up."""
 
 from pathlib import Path
+import hashlib
+import json
 import unittest
 
 
@@ -141,10 +143,38 @@ class TestTouchscreenArtifacts(unittest.TestCase):
             self.assertNotIn(banned, added)
         for req in ("gpiod_get_raw_value_cansleep", "regulator_is_enabled",
                     "pm_runtime_resume_and_get", "readl(b + 0x404)", "ktime_get_boottime_ns",
-                    "clk_get_rate", "readl(b + 0x030)"):
+                    "clk_get_rate", "readl(b + 0x030)", "tsdata->client = client;"):
             self.assertIn(req, added)
+        # The first diag call happens before upstream's late client assignment.
+        self.assertLess(added.index("tsdata->client = client;"),
+                        added.index('edt_ft5436_dg(tsdata, "pre-iovcc")'))
         dts = (BOOT_DIR / "dts" / "frag-touchscreen-diag.dtsi").read_text()
         for req in ("kontiki,ft5436-diag;", "dgl3-supply", "dgl11-supply"):
             self.assertIn(req, dts)
+    def test_legacy_l11_minimal_profile_is_isolated(self):
+        repo = BOOT_DIR.parents[1]
+        doc = json.loads((repo / "integration" / "profiles.json").read_text())
+        self.assertEqual(doc["profiles"]["diag-touchscreen-l11"]["features"],
+                         ["touchscreen-diag-legacy"])
+        self.assertEqual(doc["profiles"]["diag-touchscreen-l11-stockseq"]["features"],
+                         ["touchscreen-stockseq-legacy"])
+        self.assertEqual(hashlib.sha256(
+            (BOOT_DIR / "patches" / "0022-touchscreen-ft5436-diag-legacy.patch").read_bytes()
+        ).hexdigest(), "60b5331f687324d17c5c84c0b5a47430951cafd74c8a6767b68c26ac272c7b57")
+        legacy = self._added("0022-touchscreen-ft5436-diag-legacy.patch")
+        self.assertIn("edt_ft5436_diag", legacy)
+        for banned in ("readl", "pm_runtime", "clk_get", "regmap_write",
+                       "regmap_bulk_write", "ioremap", "writel"):
+            self.assertNotIn(banned, legacy)
+        frag = (BOOT_DIR / "dts" / "frag-touchscreen-diag-legacy.dtsi").read_text()
+        self.assertIn("kontiki,ft5436-diag;", frag)
+        self.assertNotIn("dgl3-supply", frag)
+        self.assertNotIn("dgl11-supply", frag)
+    def test_legacy_stockseq_patch_is_opt_in(self):
+        added = self._added("0023-touchscreen-ft5436-stockseq-legacy.patch")
+        self.assertIn("kontiki,pre-power-gpio-high", added)
+        self.assertIn("kontiki,ft5436-stockseq", added)
+        self.assertIn("GPIOD_OUT_LOW", added)
+        self.assertIn("GPIOD_OUT_HIGH", added)
 if __name__ == "__main__":
     unittest.main()

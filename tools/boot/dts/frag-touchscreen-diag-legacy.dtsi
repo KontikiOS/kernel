@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (c) 2026 KontikiOS contributors
+//
+// Enables the opt-in FT5436 reset-timing diagnostic (patch 0015). Properties only.
+&blsp_i2c4 {
+	touchscreen@08 {
+		kontiki,ft5436-diag;
+	};
+};

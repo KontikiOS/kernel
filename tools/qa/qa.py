@@ -28,7 +28,10 @@ import argparse
 import fcntl
 import hashlib
 import json
+import math
+import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -53,6 +56,14 @@ DEFAULT_TIMEOUTS = {"android_baseline": 30, "boot": 120, "wait_ssh": 170,
                     "collect_evidence": 300, "soak": 600, "check": 60,
                     "reboot_android": 120}
 BOOT_DEPENDENT = {"wait_ssh", "collect_evidence", "soak", "wait_user"}
+KNOWN_USER_IDS = {"frontlight_visual", "led_visual", "buttons_physical", "touch_gestures"}
+_STEP_KEYS = {"type", "timeout_s", "id", "prompt", "samples", "interval_s"}
+_STEP_RANK = {"android_baseline": 0, "boot": 1, "wait_ssh": 2, "collect_evidence": 3,
+              "soak": 4, "wait_user": 5, "check": 6, "reboot_android": 7}
+_SINGLETON_STEPS = {"android_baseline", "boot", "wait_ssh", "collect_evidence",
+                    "soak", "check", "reboot_android"}
+_SERIAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_KNOWN_SAFETY = {"SAFE_READONLY", "SUPERVISED_EXPERIMENTAL", "FORBIDDEN_AUTO"}
 
 
 class RefusedError(Exception):
@@ -122,30 +133,49 @@ def _overlay():
 
 
 def profile_info(name):
-    """Returns dict(features, cmdline_expected, policy, safety, status|None)."""
+    """Returns dict(features, cmdline_expected, policy, safety, status|None).
+
+    Single source of truth is tools/kbuild/profiles.py over
+    integration/profiles.json. The hardcoded fallback is used ONLY when
+    tools/kbuild is absent entirely; if kbuild is present but resolution
+    fails (or the profile is unknown there) we refuse rather than silently
+    degrade to empty policy/features that would let checks PASS vacuously.
+    """
+    if not isinstance(name, str) or not name:
+        raise RefusedError(f"unknown QA profile {name!r}")
     overlay = _overlay().get("profiles", {}).get(name, {})
     safety = overlay.get("safety", "SUPERVISED_EXPERIMENTAL")  # fail-safe default
+    if safety not in _KNOWN_SAFETY:
+        safety = "SUPERVISED_EXPERIMENTAL"  # unknown/typo class: stricter, never looser
     features, cmdline, policy, status = None, [], {}, None
+    allow_forbid = []
     kbuild_dir = HERE.parent / "kbuild"
     if (kbuild_dir / "profiles.py").exists():
         sys.path.insert(0, str(kbuild_dir))
         try:
             import profiles as kp  # tools/kbuild/profiles.py
             doc = kp.load()
-            if name in doc["profiles"]:
-                plan = kp.Plan(name, doc["profiles"][name], doc)
-                features = list(plan.features)
-                cmdline = plan.cmdline_extra.split()  # property (str), not a method
-                policy = doc.get("policy", {})
-                status = plan.status
-        except ImportError:  # kbuild unavailable: use the static fallback; real errors must surface
-            features = None
+            if name not in doc["profiles"]:
+                raise RefusedError(f"unknown QA profile {name!r} (not in kbuild profiles)")
+            plan = kp.Plan(name, doc["profiles"][name], doc)
+            features = list(plan.features)
+            raw_cmdline = plan.cmdline_extra  # property returning a string
+            cmdline = raw_cmdline.split() if isinstance(raw_cmdline, str) else list(raw_cmdline)
+            policy = doc.get("policy", {})
+            status = plan.status
+            allow_forbid = list(plan.allow_forbid_config)
+        except RefusedError:
+            raise
+        except Exception as e:
+            raise RefusedError(f"kbuild profile resolution failed for {name!r} (fail-closed): {e}")
     if features is None:
         if name not in _FALLBACK or name not in _overlay().get("profiles", {}):
             raise RefusedError(f"unknown QA profile {name!r}")
         features, cmdline = _FALLBACK[name]
+        allow_forbid = ["CONFIG_DRM"] if "eink" in features else []
     return {"features": features, "cmdline_expected": cmdline, "policy": policy,
-            "safety": safety, "status": status, "note": overlay.get("note", "")}
+            "safety": safety, "status": status, "note": overlay.get("note", ""),
+            "allow_forbid_config": allow_forbid}
 
 
 def all_profiles():
@@ -178,6 +208,12 @@ def default_steps(profile, features):
     return steps
 
 
+def _is_num(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return False
+    return math.isfinite(v) if isinstance(v, float) else True
+
+
 def validate_plan(plan):
     if not isinstance(plan, dict):
         raise RefusedError("plan must be a JSON object")
@@ -185,17 +221,33 @@ def validate_plan(plan):
     if not profile:
         raise RefusedError("plan.profile is required")
     info = profile_info(profile)
-    if not plan.get("image"):
+    image = plan.get("image")
+    if not isinstance(image, str) or not image:
         raise RefusedError("plan.image is required (path to RAM boot image)")
+    if image.startswith("-") or any(ord(c) < 32 for c in image):
+        raise RefusedError("plan.image must be a plain path, not an option-like string")
+    for key in ("kernel_config", "build_manifest"):
+        if plan.get(key) is not None and not isinstance(plan[key], str):
+            raise RefusedError(f"plan.{key} must be a string path")
     sha = plan.get("expected_sha256")
-    if sha is not None and not re.fullmatch(r"[0-9a-f]{64}", sha):
+    if sha is not None and (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha)):
         raise RefusedError("plan.expected_sha256 must be 64 lowercase hex chars")
+    serial = plan.get("expected_serial")
+    if serial is not None and (not isinstance(serial, str) or not _SERIAL_RE.fullmatch(serial)):
+        raise RefusedError("plan.expected_serial must be a plain device serial (no option/space injection)")
     steps = plan.get("steps")
-    if not steps:
+    if steps is None:
         steps = default_steps(profile, info["features"])
         plan["steps"] = steps
+    if not isinstance(steps, list):
+        raise RefusedError("plan.steps must be a list")
+    seen_singletons, seen_users, last_rank = {}, set(), -1
     for st in steps:
+        if not isinstance(st, dict):
+            raise RefusedError("plan steps must be JSON objects")
         t = st.get("type")
+        if not isinstance(t, str):
+            raise RefusedError(f"unknown step type {t!r}; allowed: {sorted(ALLOWED_STEPS)}")
         if t in FORBIDDEN_STEPS:
             raise RefusedError(
                 f"step {t!r} is forbidden in QA plans (hardware-energizing / "
@@ -204,13 +256,44 @@ def validate_plan(plan):
             raise RefusedError(f"unknown step type {t!r}; allowed: {sorted(ALLOWED_STEPS)}")
         if "command" in st or "cmd" in st:
             raise RefusedError("plans may not carry commands; evidence commands live in evidence.py")
+        extra = set(st) - _STEP_KEYS
+        if extra:
+            raise RefusedError(f"step {t}: unknown keys {sorted(extra, key=str)} (plans carry typed steps only)")
         to = st.get("timeout_s", DEFAULT_TIMEOUTS.get(t, 60))
-        if not isinstance(to, (int, float)) or not (0 < to <= 3600):
+        if not _is_num(to) or not (0 < to <= 3600):
             raise RefusedError(f"step {t}: timeout_s must be in (0, 3600]")
-        if t == "soak" and not (1 <= int(st.get("samples", 3)) <= 20):
-            raise RefusedError("soak samples must be in 1..20")
-        if t == "wait_user" and not st.get("id"):
-            raise RefusedError("wait_user step needs an id")
+        if t == "soak":
+            samples = st.get("samples", 3)
+            if not isinstance(samples, int) or isinstance(samples, bool) or not (1 <= samples <= 20):
+                raise RefusedError("soak samples must be an integer in 1..20")
+            interval = st.get("interval_s", 0)
+            if not _is_num(interval) or not (0 <= interval <= 3600):
+                raise RefusedError("soak interval_s must be in [0, 3600]")
+        if t == "wait_user":
+            uid = st.get("id")
+            if not isinstance(uid, str) or uid not in KNOWN_USER_IDS:
+                raise RefusedError(f"wait_user id must be one of {sorted(KNOWN_USER_IDS)}")
+            if uid in seen_users:
+                raise RefusedError(f"duplicate wait_user id {uid!r}")
+            seen_users.add(uid)
+            if "prompt" in st and not isinstance(st["prompt"], str):
+                raise RefusedError("wait_user prompt must be a string")
+        if t in _SINGLETON_STEPS:
+            if t in seen_singletons:
+                raise RefusedError(f"duplicate step {t!r}")
+            seen_singletons[t] = st
+        rank = _STEP_RANK[t]
+        if rank < last_rank:
+            raise RefusedError("steps out of order (android_baseline < boot < wait_ssh < "
+                               "collect_evidence < soak < wait_user < check < reboot_android)")
+        last_rank = rank
+    if "boot" in seen_singletons:
+        # A run that boots must prove stock-Android identity first and must
+        # plan its own recovery afterwards; never boot-and-strand.
+        if "android_baseline" not in seen_singletons:
+            raise RefusedError("boot step requires a preceding android_baseline step")
+        if "reboot_android" not in seen_singletons:
+            raise RefusedError("boot step requires a trailing reboot_android step")
     return info
 
 
@@ -219,7 +302,14 @@ def authorize_real(plan, info, authorize_profile, authorize_sha256, supervised_o
         raise RefusedError("real transport refused: --authorize-profile must equal plan.profile")
     if not authorize_sha256 or authorize_sha256 != plan.get("expected_sha256"):
         raise RefusedError("real transport refused: --authorize-sha256 must equal plan.expected_sha256")
-    if info["safety"] == "SUPERVISED_EXPERIMENTAL" and not supervised_ok:
+    if not plan.get("expected_serial"):
+        raise RefusedError("real transport refused: plan.expected_serial is required (no boot without named device)")
+    safety = info.get("safety")
+    if safety == "FORBIDDEN_AUTO":
+        raise RefusedError("real transport refused: profile safety class FORBIDDEN_AUTO is never auto-run")
+    if safety not in ("SAFE_READONLY", "SUPERVISED_EXPERIMENTAL"):
+        raise RefusedError(f"real transport refused: unknown safety class {safety!r} (fail-closed)")
+    if safety == "SUPERVISED_EXPERIMENTAL" and not supervised_ok:
         raise RefusedError("real transport refused: supervised experimental profile needs --supervised-ok")
 
 
@@ -282,7 +372,7 @@ def compare_reports(old, new):
     for cid in sorted(set(om) | set(nm)):
         o, n = om.get(cid, "MISSING"), nm.get(cid, "MISSING")
         rows.append((cid, o, n))
-        if o == C.PASS and n in (C.FAIL, C.BLOCKED, "MISSING"):
+        if o == C.PASS and n in (C.FAIL, C.BLOCKED, C.WAITING, C.SKIPPED, "MISSING"):
             regressions.append(cid)
     md = ["# QA run comparison", "",
           f"- Old: {old.get('profile')} {old.get('overall_status')} ({old.get('session_id')})",
@@ -332,7 +422,11 @@ class Session:
         self.save()
 
     def save(self):
-        (self.dir / "session.json").write_text(json.dumps(self.data, indent=1, sort_keys=True))
+        # Atomic replace: a kill mid-write must not corrupt the session
+        # state that resume depends on.
+        tmp = self.dir / "session.json.tmp"
+        tmp.write_text(json.dumps(self.data, indent=1, sort_keys=True))
+        os.replace(tmp, self.dir / "session.json")
 
     def log(self, level, event, **kw):
         line = {"ts": _now(), "level": level, "event": event, "session": self.data["session_id"], **kw}
@@ -403,6 +497,30 @@ def _verify_image(plan, session):
     return info
 
 
+def _snapshot_image(plan, session):
+    """Copy the boot image into the session dir and verify the COPY.
+
+    The authorized SHA256 is checked against the snapshot that fastboot
+    will actually open, so swapping the source path after the preflight
+    hash (TOCTOU) cannot boot different bytes than were authorized.
+    """
+    src = Path(plan["image"])
+    expected = plan.get("expected_sha256")
+    if not expected:
+        raise RuntimeError("refusing to boot: plan.expected_sha256 is required")
+    if not src.is_file():
+        raise RuntimeError(f"refusing to boot: image file missing: {src}")
+    dest = session.dir / "boot-image.img"
+    shutil.copyfile(src, dest)
+    digest = _sha256(dest)
+    if digest != expected:
+        dest.unlink(missing_ok=True)
+        raise RuntimeError(f"refusing to boot: snapshot SHA256 {digest} != authorized {expected}")
+    session.data["image"]["snapshot"] = {"path": dest.name, "sha256": digest}
+    session.save()
+    return dest
+
+
 def _ctx(session, info, plan, texts):
     steps = {}
     for rec in session.data["steps"].values():
@@ -423,33 +541,71 @@ def _ctx(session, info, plan, texts):
         device_expected=plan.get("expected_serial"),
         device_observed=session.data["device"].get("observed_serial"),
         image_match=session.data["image"].get("match"),
-        soak_requested=soak_req)
+        soak_requested=soak_req,
+        allow_forbid_config=info.get("allow_forbid_config", []))
+
+
+def _global_lock_path():
+    override = os.environ.get("QA_DEVICE_LOCK")
+    if override:
+        return Path(override)
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "kontikios-qa-device.lock"
+
+
+def _flock_nb(path):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        f = open(path, "a+")
+    except OSError:
+        return None
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 def execute_plan(plan, transport, out_root, mode="mock", source_commit=None,
                  resume_dir=None, get_lock=True):
     """Run one plan. Returns the report dict. Raises RefusedError pre-flight."""
     # NOTE: mode="real" is only reachable after authorize_real() succeeded in
-    # the CLI layer (_make_transport); execute_plan itself never constructs a
-    # real transport, it only receives one.
+    # the CLI layer (_make_transport sets `_qa_authorized` on the transport);
+    # execute_plan itself never constructs a real transport, it only receives
+    # one, and refuses an unattested real transport instead of trusting the
+    # caller remembered to authorize.
     info = validate_plan(plan)
+    is_mock = bool(getattr(transport, "is_mock", False))
+    if mode not in ("mock", "real"):
+        raise RefusedError(f"execute_plan mode must be mock|real, got {mode!r}")
+    if mode == "real" and is_mock:
+        raise RefusedError("mode/transport mismatch: real mode with a mock transport")
+    if mode == "mock" and not is_mock:
+        raise RefusedError("mode/transport mismatch: mock mode with a real transport")
+    if not is_mock and not getattr(transport, "_qa_authorized", False):
+        raise RefusedError("real transport refused: not authorized via authorize_real "
+                           "(direct execute_plan callers must go through _make_transport)")
     out_root = Path(out_root)
     out_root.mkdir(parents=True, exist_ok=True)
-    lock_f = None
+    lock_files = []
     if get_lock:
-        lock_f = open(out_root / ".device.lock", "a+")
-        try:
-            fcntl.flock(lock_f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            lock_f.close()
-            raise RefusedError("device lock held by another QA session (.device.lock)")
+        # Global lock first (one device, whatever --out-root a caller picks),
+        # then the legacy per-out-root lock. Both non-blocking.
+        for lock_path in (_global_lock_path(), out_root / ".device.lock"):
+            f = _flock_nb(lock_path)
+            if f is None:
+                for held in lock_files:
+                    fcntl.flock(held, fcntl.LOCK_UN)
+                    held.close()
+                raise RefusedError(f"device lock held by another QA session ({lock_path})")
+            lock_files.append(f)
     try:
         return _execute_locked(plan, info, transport, out_root, mode,
                                source_commit or _git_commit(), resume_dir)
     finally:
-        if lock_f:
-            fcntl.flock(lock_f, fcntl.LOCK_UN)
-            lock_f.close()
+        for f in reversed(lock_files):
+            fcntl.flock(f, fcntl.LOCK_UN)
+            f.close()
 
 
 def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume_dir):
@@ -458,6 +614,19 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
         prior_path = Path(resume_dir) / "session.json"
         prior = json.loads(prior_path.read_text())
         session_dir = Path(resume_dir)
+        # Resume provenance guards: a verdict is terminal, the plan must be
+        # the one that produced the session, and mock evidence can never be
+        # relabelled as a real run (or vice versa).
+        if prior.get("overall_status") in (C.PASS, C.FAIL):
+            raise RefusedError("resume refused: session already has a terminal PASS/FAIL verdict")
+        prior_plan = prior.get("plan") or {}
+        for k in ("profile", "image", "expected_sha256", "expected_serial", "steps"):
+            if prior_plan.get(k) != plan.get(k):
+                raise RefusedError(f"resume refused: plan.{k} differs from the resumed session's plan")
+        prior_is_mock = prior.get("transport") == "mock" or prior.get("mode") == "mock"
+        if bool(getattr(transport, "is_mock", False)) != prior_is_mock:
+            raise RefusedError("resume refused: transport kind differs from the resumed session "
+                               "(mock evidence cannot be resumed/relabelled as real)")
         if prior.get("state") in ("booting", "recovering", "waiting_ssh"):
             prior["state"] = "interrupted"  # handled below: refuse to guess device state
         session = Session(session_dir, plan, info, mode, transport.name, source_commit, prior=prior)
@@ -486,8 +655,15 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
         for rec in session.data["evidence_records"]:
             if rec["status"] == "ok" and rec.get("path"):
                 p = session.dir / "evidence" / Path(rec["path"]).name
-                if p.exists():
-                    loaded[rec["name"]] = p.read_text()
+                if not p.exists():
+                    continue
+                data = p.read_bytes()
+                want = rec.get("sha256")
+                if not want or hashlib.sha256(data).hexdigest() != want:
+                    # Tampered/replaced evidence file: never feed it to checks.
+                    session.log("warn", "evidence_hash_mismatch", name=rec.get("name"))
+                    continue
+                loaded[rec["name"]] = data.decode("utf-8", errors="replace")
         return loaded
 
     texts = load_prior_evidence()
@@ -498,15 +674,24 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
             return session.data["device"].get("observed_serial")
         devs = transport.adb_devices()
         exp = plan.get("expected_serial")
-        observed = next((d["serial"] for d in devs if d.get("state") == "device" and d["serial"] == exp), None)
-        if observed is None and devs:
-            observed = devs[0]["serial"]
+        in_state = [d.get("serial") for d in devs if isinstance(d, dict) and d.get("state") == "device"]
+        if len(in_state) > 1:
+            # Ambiguous target: refuse rather than pick the expected serial
+            # out of a crowd (and let `-d`-style selection guess later).
+            observed = ",".join(str(s) for s in in_state)
+        else:
+            observed = next((s for s in in_state if s == exp), None)
+            if observed is None and devs:
+                first = devs[0]
+                observed = first.get("serial") if isinstance(first, dict) else None
         session.data["device"] = {"expected_serial": exp, "observed_serial": observed,
                                   "adb_devices": devs}
         return observed
 
     aborted = False
     boot_ok = any(r.get("type") == "boot" and r.get("status") == "ok" for r in prior_steps.values())
+    baseline_ok = any(r.get("type") == "android_baseline" and r.get("status") == "ok"
+                      for r in prior_steps.values())
     ssh_ok = (not _any_step(plan, "wait_ssh")
               or any(r.get("type") == "wait_ssh" and r.get("status") == "ok"
                      for r in prior_steps.values()))
@@ -518,6 +703,13 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
             return _finish(session, info, plan, texts, transport, aborted=False,
                            extra_checks=[{"id": "artifact_sha", "status": C.FAIL,
                                           "detail": "preflight: image SHA256 mismatch", "evidence": []}])
+        boot_will_run = _any_boot_step(plan) and not boot_ok
+        if (boot_will_run or not transport.is_mock) and not plan.get("expected_serial"):
+            session.log("error", "preflight_failed", detail="expected_serial required; not booting")
+            return _finish(session, info, plan, texts, transport, aborted=False,
+                           extra_checks=[{"id": "device_identity", "status": C.FAIL,
+                                          "detail": "preflight: plan.expected_serial is required",
+                                          "evidence": []}])
         observed = device_preflight()
         if plan.get("expected_serial") and observed != plan["expected_serial"]:
             session.log("error", "preflight_failed", detail="device identity mismatch; not booting")
@@ -527,6 +719,21 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                                           "evidence": []}])
         if transport.is_mock and resume_dir and boot_ok:
             transport.booted = True  # mock-only resume shim: same fixture boot session
+        if resume_dir and boot_ok and _any_step(plan, "wait_ssh"):
+            # The resumed boot session must still be alive on ssh. Without
+            # this probe, a device that rebooted to Android during the pause
+            # would PASS on stale evidence plus a trivially-ok reboot step.
+            try:
+                alive = bool(transport.ssh_ready())
+            except Exception:
+                alive = False
+            if not alive:
+                session.log("error", "resume_refused_dead_session",
+                            detail="ssh not reachable on resumed session; refusing to reuse stale evidence")
+                return _finish(session, info, plan, texts, transport, aborted=False,
+                               extra_checks=[{"id": "ssh_session", "status": C.BLOCKED,
+                                              "detail": "resumed session ssh not reachable; device state changed since original boot",
+                                              "evidence": []}])
 
         # ---- typed steps ------------------------------------------------------
         for i, st in enumerate(plan["steps"]):
@@ -537,9 +744,13 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                 prev = prior_steps[key]
                 if t == "wait_user" and session.data["user_answers"].get(st.get("id")) is None:
                     pass  # re-ask below
+                elif t == "android_baseline" and _any_boot_step(plan) and not boot_ok:
+                    pass  # boot will (re)run: re-prove Android baseline in this run first
                 elif prev.get("status") == "ok":
                     if t == "boot":
                         boot_ok = True
+                    if t == "android_baseline":
+                        baseline_ok = True
                     continue
             rec = {"type": t, "id": st.get("id"), "status": "skipped", "detail": ""}
             timeout_s = float(st.get("timeout_s", DEFAULT_TIMEOUTS.get(t, 60)))
@@ -557,15 +768,18 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                 if t == "android_baseline":
                     session.set_state("waiting_device")
                     ok = (transport.adb_shell_getprop("sys.boot_completed") == "1"
-                          and "Kon_Tiki2" in transport.adb_shell_getprop("ro.product.model"))
+                          and transport.adb_shell_getprop("ro.product.model") == "Kon_Tiki2")
+                    baseline_ok = ok
                     rec["status"] = "ok" if ok else "failed"
                     rec["detail"] = "Kon_Tiki2 / boot_completed=1" if ok else "baseline mismatch"
                 elif t == "boot":
                     session.set_state("booting")
-                    transport.fastboot_boot(plan["image"])
+                    if _any_step(plan, "android_baseline") and not baseline_ok:
+                        raise RuntimeError("refusing to boot: android_baseline did not pass")
+                    transport.fastboot_boot(str(_snapshot_image(plan, session)))
                     boot_ok = True
                     rec["status"] = "ok"
-                    rec["detail"] = "fastboot boot (RAM only)"
+                    rec["detail"] = "fastboot boot (RAM only, verified snapshot)"
                 elif t == "wait_ssh":
                     session.set_state("waiting_ssh")
                     ok = _wait_until(transport.ssh_ready, timeout_s, transport)
@@ -612,8 +826,18 @@ def _execute_locked(plan, info, transport, out_root, mode, source_commit, resume
                     session.set_state("recovering")
                     try:
                         ok = transport.ssh_reboot_android(timeout_s)
-                        if ok and transport.adb_shell_getprop("sys.boot_completed") != "1":
-                            ok = False
+                        if ok:
+                            # "Some Android booted" is not recovery: prove it
+                            # is the expected Kon_Tiki2 again (serial+model).
+                            exp = plan.get("expected_serial")
+                            serial_ok = (not exp) or any(
+                                d.get("serial") == exp and d.get("state") == "device"
+                                for d in transport.adb_devices() if isinstance(d, dict))
+                            ok = bool(serial_ok
+                                      and transport.adb_shell_getprop("ro.product.model") == "Kon_Tiki2"
+                                      and transport.adb_shell_getprop("sys.boot_completed") == "1")
+                            if not ok:
+                                rec["detail"] = "post-reboot identity/boot_completed verification failed"
                     except T.TransportError as e:
                         ok = False
                         rec["detail"] = str(e)[:300]
@@ -739,8 +963,11 @@ def _make_transport(args, plan, info):
         return T.MockTransport(args.mock)
     if args.real:
         authorize_real(plan, info, args.authorize_profile, args.authorize_sha256, args.supervised_ok)
-        return T.RealTransport(usb_port=args.usb_port, ssh_key=args.ssh_key,
-                               known_hosts=args.known_hosts, host=args.ssh_host)
+        transport = T.RealTransport(usb_port=args.usb_port, ssh_key=args.ssh_key,
+                                    known_hosts=args.known_hosts, host=args.ssh_host,
+                                    expected_serial=plan.get("expected_serial"))
+        transport._qa_authorized = True  # attested authorization for execute_plan
+        return transport
     return None
 
 
@@ -833,6 +1060,11 @@ def cmd_campaign(args):
     out_root = Path(args.out_root or cfg.get("out_root", "qa-evidence/runs"))
     continue_blocked = bool(cfg.get("continue_on_blocked", False))
     continue_fail = bool(cfg.get("continue_on_fail", False))
+    if getattr(args, "real", False) and (getattr(args, "mock", None)
+                                         or any(isinstance(e, dict) and e.get("fixture") for e in runs)):
+        # Never silently downgrade an authorized real campaign to mock
+        # because an entry happens to carry a fixture field.
+        raise RefusedError("campaign refused: --real cannot be combined with --mock/entry fixture")
     results = []
     for entry in runs:
         plan_path = Path(entry["plan"])
@@ -840,20 +1072,21 @@ def cmd_campaign(args):
             plan_path = cfg_path.parent / plan_path
         plan = _load_plan(plan_path)
         info = validate_plan(plan)
-        if args.mock or entry.get("fixture"):
+        if getattr(args, "real", False):
+            transport = _make_transport(args, plan, info)
+            calls_mode = "real"
+        elif args.mock or entry.get("fixture"):
             fixture = entry.get("fixture") or args.mock
             transport = T.MockTransport(fixture)
             calls_mode = "mock"
-        elif args.real:
-            transport = _make_transport(args, plan, info)
-            calls_mode = "real"
         else:
             transport = None
             calls_mode = "dry-run"
         if transport is None:
             summary, _ = dry_run_summary(plan)
             print(f"[dry-run] {plan['profile']}\n{summary}")
-            results.append({"profile": plan["profile"], "overall_status": "SKIPPED", "detail": "dry-run"})
+            results.append({"profile": plan["profile"], "overall_status": "SKIPPED",
+                            "transport": "dry-run", "detail": "dry-run"})
             continue
         try:
             report = execute_plan(plan, transport, out_root, mode=calls_mode,
@@ -861,9 +1094,11 @@ def cmd_campaign(args):
         finally:
             transport.close()
         results.append({"profile": plan["profile"], "overall_status": report["overall_status"],
-                        "session_id": report["session_id"]})
+                        "transport": report.get("transport"), "session_id": report["session_id"]})
         print(f"[{plan['profile']}] {report['overall_status']}")
         ov = report["overall_status"]
+        if ov == "ABORTED":
+            break  # operator interrupt: never continue a campaign past it
         if ov == C.FAIL and not continue_fail:
             break
         if ov in (C.BLOCKED, C.WAITING) and not continue_blocked:
@@ -873,8 +1108,12 @@ def cmd_campaign(args):
     out_root.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     (out_root / f"campaign-{stamp}.json").write_text(json.dumps(summary, indent=1) + "\n")
-    worst = C.FAIL if any(r["overall_status"] == C.FAIL for r in results) else (
-        C.BLOCKED if any(r["overall_status"] == C.BLOCKED for r in results) else C.PASS)
+    attempted = [r["overall_status"] for r in results if r["overall_status"] != "SKIPPED"]
+    worst = C.PASS
+    for status in (C.FAIL, "ABORTED", C.BLOCKED, C.WAITING):
+        if status in attempted:
+            worst = status
+            break
     return EXIT.get(worst, 3)
 
 
@@ -953,6 +1192,9 @@ def main(argv=None):
     try:
         return args.fn(args)
     except RefusedError as e:
+        print(f"REFUSED: {e}", file=sys.stderr)
+        return 2
+    except T.TransportError as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

@@ -51,7 +51,8 @@ ITEMS = {
     "emmc_ro": ("printf 'ro_guard=%s\\n' \"$(cat /sys/module/mmc_core/parameters/ro_guard 2>/dev/null)\"; "
                 "for d in /sys/block/mmcblk*; do printf '%s ro=%s force_ro=%s\\n' \"$(basename $d)\" "
                 "\"$(cat $d/ro 2>/dev/null)\" \"$(cat $d/force_ro 2>/dev/null)\"; done", 15),
-    "systemd_failed": ("systemctl --failed --no-legend --plain 2>/dev/null; true", 30),
+    "systemd_failed": ("systemctl --failed --no-legend --plain 2>/dev/null; "
+                       "rc=$?; printf '__qa_systemctl_rc=%s\\n' \"$rc\"; true", 30),
     "net_devices": ("ls /sys/class/net 2>/dev/null; ip -o link show 2>/dev/null; true", 15),
     "cpuidle": ("for c in /sys/devices/system/cpu/cpu[0-9]*; do [ -d \"$c/cpuidle\" ] || continue; "
                 "printf '%s states=' \"$(basename $c)\"; "

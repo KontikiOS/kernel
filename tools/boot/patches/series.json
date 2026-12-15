@@ -53,7 +53,8 @@
    "file": "0005-touchscreen-edt-ft5x06-ft5436.patch",
    "sha256": "66a9dfd63d79892379e52b4e3d29777131fb5bb01cf2e2bc28794eb0a2d3b826",
    "groups": [
-    "touchscreen"
+    "touchscreen",
+    "touchscreen-legacy"
    ],
    "source": "touchscreen-bringup@f9d5fbc",
    "evidence": "OFFLINE"
@@ -187,7 +188,7 @@
   },
   {
    "file": "0020-touchscreen-ft5436-diag.patch",
-   "sha256": "930332e71a97b810424b081e96ccedcec96a4e94cac12af7a6d366ffcff528f6",
+   "sha256": "9b3bd6a415e804f498d7ad7e31ee0880a0cb4d3c600f342fbdc4d170812c72f3",
    "groups": [
     "touchscreen-diag"
    ],
@@ -196,11 +197,29 @@
   },
   {
    "file": "0021-touchscreen-ft5436-stockseq-experiment.patch",
-   "sha256": "e84aeb13544f13a9061f9f723e6fb856cfae3df313318f00eac6c66de88d11e0",
+   "sha256": "9e4453a2680f4a88f1f07442d1664ab0b4ce3be2accc1b121184a0ec58384d90",
    "groups": [
     "touchscreen-stockseq"
    ],
    "source": "kernel-touchscreen-audit ts-audit@b8ee16d (renumbered from 0017; experimental profile only)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0022-touchscreen-ft5436-diag-legacy.patch",
+   "sha256": "60b5331f687324d17c5c84c0b5a47430951cafd74c8a6767b68c26ac272c7b57",
+   "groups": [
+    "touchscreen-diag-legacy"
+   ],
+   "source": "ab98bf1 (last booted diag-touchscreen 3e1f5c94; reset-timing diagnostic restored verbatim for the l11-only experiment)",
+   "evidence": "VERIFIED_DEVICE (profile booted as 3e1f5c94)"
+  },
+  {
+   "file": "0023-touchscreen-ft5436-stockseq-legacy.patch",
+   "sha256": "84f844431caf5c3d937961c190faf1c05c2651c6e1fe83bba3e5d6e3d15e5912",
+   "groups": [
+    "touchscreen-stockseq-legacy"
+   ],
+   "source": "controlled stockseq experiment on the legacy diag baseline only",
    "evidence": "OFFLINE"
   }
  ]

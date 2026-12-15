@@ -1,8 +1,8 @@
 From: KontikiOS contributors <kontikios@example.invalid>
 Subject: [PATCH] touchscreen: FT5436 stock pre-power GPIO sequence experiment
 
-OPT-IN EXPERIMENT ONLY (profile diag-touchscreen-stockseq). Reproduces the
-stock onyx_tp_hw_init order before onyx_tp_power():
+OPT-IN EXPERIMENT ONLY (enhanced diag profile diag-touchscreen-stockseq).
+Reproduces the stock onyx_tp_hw_init order before onyx_tp_power():
 - fixed regulators with "kontiki,pre-power-gpio-high" (ts_vcc/ts_vdd) request
   their enable GPIO already driven high, so TLMM 61/62 are high before the
   parent PMIC rails are enabled;
@@ -33,7 +33,7 @@ No effect on any profile that does not set these DT properties.
  
  	dev_dbg(&client->dev, "probing for EDT FT5x06 I2C\n");
  
-@@ -1446,6 +1447,8 @@
+@@ -1447,6 +1448,8 @@
  	}
  
  	tsdata->max_support_points = chip_data->max_support_points;
@@ -42,7 +42,7 @@ No effect on any profile that does not set these DT properties.
  	tsdata->diag = device_property_read_bool(&client->dev, "kontiki,ft5436-diag");
  	if (tsdata->diag) {
  		tsdata->dg_l3 = devm_regulator_get_optional(&client->dev, "dgl3");
-@@ -1470,6 +1473,28 @@
+@@ -1471,6 +1474,28 @@
  		return error;
  	}
  
@@ -71,7 +71,7 @@ No effect on any profile that does not set these DT properties.
  	edt_ft5436_dg(tsdata, "pre-iovcc");
  	error = regulator_enable(tsdata->iovcc);
  	if (error < 0) {
-@@ -1495,13 +1520,17 @@
+@@ -1496,13 +1521,17 @@
  	if (error)
  		return error;
  
