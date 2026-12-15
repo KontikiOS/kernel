@@ -62,7 +62,7 @@ and must be sequenced **after** the frontlight consumer logic has been reviewed:
    drops) and the l1b floor from 0.80 V to the factory 0.88 V (the mainline 14nm PHY
    only load-votes; at 0.80 V it failed to lock and over-drove the panel on NA1).
 2. **`pm660_l11`: touchscreen VDD vs E-Ink `vdd1v8`.** One definition, never always-on,
-   constraints identical for both users. Do not narrow its range for one consumer.
+   constraints identical for both users. Do not narrow its range for one consumer. Since final-consolidation the floor is 1.80 V (was 1.78 V, off the 8 mV step grid and below FT5436 IOVCC min); it applies to every profile that defines `KONTIKI2_RAIL_TOUCH` or `KONTIKI2_RAIL_EINK` (touchscreen profiles, `experimental-eink`) and to no other profile; `integrated`, `peripherals`, `eink-probe`, `idle-safe` are bit-identical to before. 1.80 V is software state only, never measured.
 3. **`onyx-vsys`: frontlight vs E-Ink `vddio` vs camera.** See above.
 4. **`pm660_l13`: LPDDR4 + BT `vddio`.** Always-on and boot-on. `regulator-allow-set-load`
    is added only with the wireless rail group.

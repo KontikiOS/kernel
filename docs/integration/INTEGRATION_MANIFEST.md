@@ -214,3 +214,15 @@ Invariants checked: l11 floor 1.80 V applies only where `KONTIKI2_RAIL_TOUCH`/`E
 | `base` | `f46ffef80d7df9e6f9da7c81bbadb2c4329fcb8294dae62c96f560cbd6f7e5e4` | identical |
 | `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` | identical |
 `storage-ro` was not rebuilt in Stage A (rebuilt in Stage B). Nothing here fixes the FT5436 ENXIO; `touchscreen-stockseq` is an unverified experiment.
+
+## Stage B: storage hardening (integration/final-consolidation)
+Ported from `kernel-storage-audit`: `aa97863` (patch 0004: CMD44 blocked unconditionally at the mrq layer; CMD6 faces the EXT_CSD allowlist also with a data phase), `dcf819b` (QEMU adversary +CMD35/36/42/44/47/48/61, FITRIM, BLKPG, RPMB O_RDWR, RO-mount write/remount), `2b0ff2f` (docs/storage-audit). series.json sha256 of 0004 updated; test_static pins both properties.
+**The integrated binary changed, as expected.**
+| Image | sha256 | State |
+|---|---|---|
+| `integrated` historical baseline | `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` | `VERIFIED_DEVICE`; preserved with its manifest in `qa-evidence/images/baseline-integrated-2059c73d/` (the Stage A build on this branch was still bit-identical) |
+| `integrated` candidate | `7a4893e488966a9d9bdd4c296c43e799ab82c28d7b06a975d9b26ba9d6edf98d` | `VERIFIED_OFFLINE` only; **needs hardware regression** |
+| `storage-ro` candidate | `95b846b0563b4ec4663942e9430386010d65b06e159747e287acb721705a9f25` | `VERIFIED_OFFLINE` only (was `3b3600a2…`) |
+QEMU eMMC adversarial validation (this branch, `VERIFIED_OFFLINE`): kernel `Image` `3eb4f6757d010fa9424382c75850c53b98894b0391253661b2cc428a79203df5` (patched integrated source tree + QEMU virt/SDHCI-PCI config from storage-bringup, `CONFIG_MMC_RO_GUARD{,_LOCKED}=y`, clang 23.1.5, `-j2`), adversary `7d9ab4e052d63a9307081bb6df535c1e9badf9bf7d63503d2309a155a6e033d9` (identical to the audit's build), backing `emmc.img` pre == post `81d865bb684f173c03511fef0cae022b5e60d8533516e85e4545d617788e406a`, serial shows `konos-emmc-ro-guard-verified` and `konos-qemu-emmc-test-complete`. Limits: virtual card, the mrq-layer gate is not reachable from userspace (source-audited only), not the Samsung eMMC firmware.
+Full offline gate after Stage B: 191 tests, 0 failed, 0 skipped.
+The Stage A images in the table above that include `emmc-ro` are only `integrated` and `storage-ro`; every other profile hash is unaffected by Stage B (patch 0004 is in the `mmc-ro-guard` group only).
