@@ -19,8 +19,10 @@ from pathlib import Path
 
 BOOT_DIR = Path(__file__).resolve().parent
 REPO = BOOT_DIR.parent.parent
+sys.path.insert(0, str(BOOT_DIR))
 sys.path.insert(0, str(REPO / "tools" / "kbuild"))
 import profiles  # noqa: E402
+from check_sdm636_power import check_rows, check_shape  # noqa: E402
 
 FRAG = (BOOT_DIR / "dts" / "frag-dvfs-ro.dtsi").read_text()
 PATCH = (BOOT_DIR / "patches" / "0018-soc-qcom-add-sdm636-osm-readonly-diag.patch").read_text()
@@ -92,28 +94,64 @@ class TestLutDecoding(unittest.TestCase):
             self.assertIsNone(lut_rows("perfcl", bin_))
 
     def test_hw_register_calculation(self):
-        # Mirror clk_osm_setup_hw_table (downstream clk-cpu-osm-660,
-        # confirmed in the stock 4.4.194 disassembly): row slots at
-        # INDEX 0x1150 + i*32, FREQ 0x1154, VOLT 0x1158, OVERRIDE
-        # 0x115c, SPARE 0x1164; VOLT packs (vc-1) at [21:16].
-        for cluster in ("pwrcl", "perfcl"):
-            rows = lut_rows(cluster, 3)
-            for i, row in enumerate(rows):
-                self.assertEqual(0x1150 + i * 32, 0x1150 + i * 32)
-                self.assertEqual(0x1154 + i * 32 - (0x1150 + i * 32), 4)
-                self.assertEqual(0x1158 + i * 32 - (0x1150 + i * 32), 8)
-                self.assertEqual(0x115c + i * 32 - (0x1150 + i * 32), 12)
-                self.assertEqual(0x1164 + i * 32 - (0x1150 + i * 32), 20)
-                vc_hw = row[4] - 1  # DT corner is 1-based
-                self.assertEqual(((vc_hw & 0x3F) << 16) >> 16, vc_hw)
-            # Last programmed slot must stay inside the 0x4000 region.
-            self.assertLess(0x1150 + (len(rows) - 1) * 32 + 20, 0x2000)
+        # Compare actual patch constants to the stock STR loop, including padding.
+        regs = {k: int(v, 0) for k, v in re.findall(r"\+#define OSM_(\w+)\s+(0x[\da-f]+|\d+)", PATCH)}
+        self.assertEqual(regs["TABLE_SIZE"], 40)
+        self.assertEqual(regs["CLUSTER_STRIDE"], 0x2000)
+        self.assertEqual(regs["DESIRED_REG"], 0x1f10)
+        for base in (0, regs["CLUSTER_STRIDE"]):
+            for i in range(regs["TABLE_SIZE"]):
+                for field, delta in (("FREQ", 4), ("VOLT", 8), ("OVERRIDE", 12), ("SPARE", 20)):
+                    address = base + regs[field + "_REG"] + i * regs["REG_SIZE"]
+                    self.assertEqual(address, base + 0x1150 + i * 32 + delta)
+                    self.assertLessEqual(address + 4, base + 0x2000)
 
     def test_speedbin_extraction(self):
         # Downstream: speedbin = (efuse_word >> 29) & 7 (stock: lsr #29).
         for word, want in ((3 << 29, 3), (0, 0), (7 << 29, 7),
                            (0xFFFFFFFF, 7), (1 << 29, 1), (2 << 29, 2)):
             self.assertEqual((word >> 29) & 7, want)
+
+
+class TestOfflineDiscovery(unittest.TestCase):
+    def test_bad_rows(self):
+        rows = lut_rows("pwrcl", 3)
+        corners = [row[0] for row in rows] + [1_843_200_000]
+        requests = [hz // 1000 for hz in corners[1:]]
+        self.assertEqual(check_rows(rows, corners, requests), list(range(1, 7)))
+        for bad in ([], rows[:1], rows * 6, rows[:1] + rows, rows[::-1], [rows[0][:-1]] + rows[1:]):
+            with self.assertRaises(ValueError):
+                check_rows(bad, corners, requests)
+        for field, value in ((0, rows[0][0]), (1, 0x09040021), (1, 0x04040021),
+                             (2, 0), (3, 4), (4, 0)):
+            bad = [row[:] for row in rows]
+            bad[1][field] = value
+            with self.assertRaises(ValueError):
+                check_rows(bad, corners, requests)
+        with self.assertRaises(ValueError):
+            check_rows(rows, corners, [300_000] + requests)
+
+    def test_padding_is_not_a_state(self):
+        for cluster in ("pwrcl", "perfcl"):
+            rows = lut_rows(cluster, 3)
+            # Nonzero tags exercise bit packing; these are not voltages.
+            slots = [[i, fd, ((vc - 1) << 16) | vc, ov, spare]
+                     for i, (_, fd, ov, spare, vc) in enumerate(rows + [rows[-1]] * (40 - len(rows)))]
+            check_shape({3: rows}, 3, 1, len(rows) - 1, slots)
+            for speedbin, enabled, desired in ((None, 1, 1), (2, 1, 1), (3, None, 1),
+                                               (3, 0, 1), (3, 1, None), (3, 1, -1), (3, 1, len(rows)),
+                                               (3, 1, 39), (3, 1, 40), (3, 1, 0xffffffff)):
+                with self.assertRaises(ValueError):
+                    check_shape({3: rows}, speedbin, enabled, desired, slots)
+            for bad in ([], slots[:-1], slots + slots[:1], [[0] * 5] * 40):
+                with self.assertRaises(ValueError):
+                    check_shape({3: rows}, 3, 1, 1, bad)
+            for index, field, mask in ((1, 0, 1), (2, 1, 1), (0, 2, 1), (1, 2, 1 << 16),
+                                       (3, 3, 1), (4, 4, 1), (39, 2, 1)):
+                bad = [slot[:] for slot in slots]
+                bad[index][field] ^= mask
+                with self.assertRaises(ValueError):
+                    check_shape({3: rows}, 3, 1, 1, bad)
 
 
 class TestClusterMapping(unittest.TestCase):
