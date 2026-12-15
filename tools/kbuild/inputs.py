@@ -81,12 +81,62 @@ class Toolchain:
             self.versions[tool] = m.group(1) if m else out.splitlines()[0]
             if self.versions[tool] != spec[key]:
                 raise InputError(f'{tool} is {self.versions[tool]}, pin requires {spec[key]}')
+        # Binary hashes, not just versions: a patched libclang with the same
+        # --version must not produce a cache hit for a different compiler.
+        self.bin_hashes = {}
+        for tool in spec['required_tools']:
+            p = self.root / 'bin' / tool
+            if p.is_file():
+                self.bin_hashes[f'bin/{tool}'] = sha256(p)
+        for lib in sorted((self.root / 'lib').glob('libclang-cpp.so*')) + \
+                sorted((self.root / 'lib').glob('libLLVM*.so*')):
+            if lib.is_file():
+                self.bin_hashes[f'lib/{lib.name}'] = sha256(lib)
+        self.ccache = _ccache_env(self.env)
 
     def run(self, args, **kw):
         return subprocess.run([str(a) for a in args], env=self.env, **kw)
 
+    def make_cc(self):
+        """Kernel CC= value: ccache-fronted clang when available, else plain clang.
+        Passed on the make command line (env CC is overridden by the kernel Makefile)."""
+        return 'ccache clang' if self.ccache else 'clang'
+
     def bin(self, name):
         return self.root / 'bin' / name
+
+
+def _ccache_env(env):
+    """Enable persistent ccache in `env` (in place). Returns True if active.
+
+    Safe settings only: no sloppiness is forced on (empty). Size is capped and
+    space-aware defaults live in cache.py; KONTIKI_NO_CCACHE=1 disables, and a
+    missing binary is a plain clang build, never an error.
+
+    Opt-in (KONTIKI_CCACHE=1): measured on this machine, ccache neighbour hit
+    rate is ~0 (autoconf.h content + per-patch-set srctree paths enter ccache's
+    key) and cold builds pay miss overhead, while exact repeats are already
+    ~5s via the artifact CAS. See BUILD_PERFORMANCE_REPORT.md.
+    """
+    if os.environ.get('KONTIKI_CCACHE') != '1':
+        return False
+    if os.environ.get('KONTIKI_NO_CCACHE') == '1' or os.environ.get('KONTIKI_NO_CACHE') == '1':
+        return False
+    exe = shutil.which('ccache', path=env.get('PATH')) or \
+        shutil.which('ccache', path=os.environ.get('KONTIKI_CCACHE_DIR_BIN', ''))
+    if not exe:
+        cand = Path(os.environ.get('KONTIKI_BUILD_CACHE', '/tmp/opencode/kontikios-build-cache')) / 'ccache-bin' / 'ccache'
+        exe = str(cand) if cand.is_file() else None
+    if not exe:
+        return False
+    env['CCACHE_DIR'] = os.environ.get('CCACHE_DIR') or \
+        str(Path(os.environ.get('KONTIKI_BUILD_CACHE', '/tmp/opencode/kontikios-build-cache')) / 'ccache')
+    env['CCACHE_MAXSIZE'] = os.environ.get('CCACHE_MAXSIZE', '20G')
+    env['CCACHE_SLOPPINESS'] = ''
+    bindir = str(Path(exe).parent)
+    if bindir not in env.get('PATH', ''):
+        env['PATH'] = bindir + ':' + env['PATH']
+    return True
 
 
 def check_host_tools(pins):

@@ -13,12 +13,16 @@
 """
 import argparse
 import json
+import os
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build as B  # noqa: E402
+import cache as cachemod  # noqa: E402
 import checks  # noqa: E402
 import dtinspect as dt  # noqa: E402
 import inputs  # noqa: E402
@@ -92,11 +96,86 @@ def cmd_test(a):
     return subprocess.call([sys.executable, str(inputs.REPO / 'tools' / 'run_offline_tests.py'), '--tier', 'full'])
 
 
+def _run_gate():
+    """Full offline gate, once per unique gate key (repo+tools+integration inputs).
+
+    A reuse only skips re-running identical tests on identical inputs; any change
+    to tools/, integration/, patches, configs or git state busts the key.
+    Profile-specific checks always run inside build()."""
+    key = cachemod.gate_key(inputs.REPO)
+    if cachemod.enabled() and cachemod.gate_passed(key):
+        print(f'offline gate reused (key {key[:12]}...): identical inputs already passed')
+        return 0
+    rc = cmd_test(argparse.Namespace())
+    cachemod.gate_record(key, rc == 0)
+    return rc
+
+
 def cmd_release(a):
-    if cmd_test(a):
+    if _run_gate():
         print('offline tests failed: no image is produced')
         return 1
     return cmd_build(a)
+
+
+def cmd_campaign(a):
+    """One gate for the whole campaign, then each profile as its own slot-holding task."""
+    import datetime
+    if _run_gate():
+        print('offline tests failed: no profile is built')
+        return 1
+    timeout = int(os.environ.get('KONTIKI_PROFILE_TIMEOUT_SEC', '1800'))
+    results, t_all = [], time.time()
+    for i, name in enumerate(a.profiles, 1):
+        print(f'[{i}/{len(a.profiles)}] {name} ...', flush=True)
+        t0 = time.time()
+        cmd = [sys.executable, str(Path(__file__).resolve()), 'build', name, '--force']
+        if a.jobs:
+            cmd += ['-j', str(a.jobs)]
+        try:
+            r = subprocess.run(cmd, timeout=timeout)
+            rc = r.returncode
+        except subprocess.TimeoutExpired:
+            rc = 124
+            print(f'  TIMEOUT after {timeout}s')
+        entry = {'profile': name, 'rc': rc, 'seconds': round(time.time() - t0, 1)}
+        man = B.BUILD_ROOT / name / 'manifest.json'
+        if rc == 0 and man.is_file():
+            m = json.loads(man.read_text())
+            entry['sha256'] = m['outputs'].get(f'boot/kontiki2-{name}.img')
+            entry['cache'] = m.get('cache', {})
+        results.append(entry)
+        print(f'  rc={rc} {entry["seconds"]}s', flush=True)
+    stamp = datetime.datetime.now().strftime('%Y%m%dT%H%M%S')
+    out = B.BUILD_ROOT / f'campaign-{stamp}.json'
+    out.write_text(json.dumps({'started': stamp, 'total_seconds': round(time.time() - t_all, 1),
+                               'results': results}, indent=1) + '\n')
+    print(f'campaign manifest: {out}')
+    return 0 if all(r['rc'] == 0 for r in results) else 1
+
+
+def cmd_cache(a):
+    if a.cache_cmd == 'stats':
+        print(json.dumps(cachemod.stats(), indent=1))
+        exe = '/tmp/opencode/kontikios-build-cache/ccache-bin/ccache'
+        import shutil
+        cexe = shutil.which('ccache') or (exe if Path(exe).is_file() else None)
+        if cexe:
+            env = dict(os.environ)
+            env['CCACHE_DIR'] = str(cachemod.root() / 'ccache')
+            env['CCACHE_MAXSIZE'] = os.environ.get('CCACHE_MAXSIZE', '20G')
+            print(subprocess.run([cexe, '-s', '-v'], capture_output=True, text=True, env=env).stdout)
+        return 0
+    if a.cache_cmd == 'verify':
+        checked, bad = cachemod.verify_all()
+        print(f'checked {checked} entries, corrupt: {len(bad)}')
+        for b in bad:
+            print('BAD', b)
+        return 1 if bad else 0
+    if a.cache_cmd == 'gc':
+        print(json.dumps(cachemod.gc(dry_run=a.dry_run), indent=1))
+        return 0
+    return 2
 
 
 def main(argv=None):
@@ -110,6 +189,12 @@ def main(argv=None):
         s.add_argument('-j', '--jobs', type=int); s.set_defaults(f=f)
     s = sub.add_parser('verify'); s.add_argument('profile'); s.set_defaults(f=cmd_verify)
     sub.add_parser('test').set_defaults(f=cmd_test)
+    s = sub.add_parser('campaign'); s.add_argument('profiles', nargs='+')
+    s.add_argument('-j', '--jobs', type=int); s.set_defaults(f=cmd_campaign)
+    s = sub.add_parser('cache'); cs = s.add_subparsers(dest='cache_cmd', required=True)
+    cs.add_parser('stats'); cs.add_parser('verify')
+    g = cs.add_parser('gc'); g.add_argument('--dry-run', action='store_true')
+    s.set_defaults(f=cmd_cache)
     a = p.parse_args(argv)
     try:
         return a.f(a)
