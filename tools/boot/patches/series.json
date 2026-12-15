@@ -143,11 +143,11 @@
   },
   {
    "file": "0015-drm-panel-onyx-k2-eink-link.patch",
-   "sha256": "f3c6ae1649d2cdb71443e81e862aa6a1ba3a86b079775b67ee8410c07e3a08cb",
+   "sha256": "4798439f2c813add49be1ff10ad6e7c62ce0c7092bcecfd4899665621296490f",
    "groups": [
     "eink"
    ],
-   "source": "eink-bringup@20f2041 (adapted from GlassineOS panel-onyx-na1-link.c; K2 table/GPIOs from hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md; renumbered from 0014 to follow charger 0014)",
+   "source": "eink-bringup@20f2041 (adapted from GlassineOS panel-onyx-na1-link.c; K2 table/GPIOs from hw-discovery/docs/display/K2_FACTORY_STATIC_ANALYSIS.md; renumbered from 0014 to follow charger 0014); audit/eink-architecture: K2 325x1423 wire geometry from the factory onyx_epdc_set_timing(), MD0 after rails-up, rails-off confirmed only by ENABLE read-back, hv 0444",
    "evidence": "OFFLINE"
   },
   {

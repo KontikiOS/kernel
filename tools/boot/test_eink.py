@@ -231,6 +231,24 @@ class TestDriverPatchInvariants(unittest.TestCase):
         self.assertIn('devm_gpiod_get_optional(dev, "pmic-wakeup", GPIOD_OUT_LOW)', self.src)
         self.assertIn('devm_gpiod_get_optional(dev, "pmic-vcom-ctrl", GPIOD_OUT_LOW)', self.src)
 
+    def test_k2_wire_mode_and_hv_param(self):
+        self.assertIn('#define K2_LINE_WORDS\t325', self.src)
+        self.assertIn('.hdisplay = K2_LINE_WORDS,', self.src)
+        self.assertNotIn('.hdisplay = 285', self.src)
+        self.assertIn('module_param(hv, bool, 0444);', self.src)
+
+    def test_outputs_only_after_rails_and_off_needs_readback(self):
+        enable = self.src.split('static int k2_link_enable(')[1].split('static int k2_link_disable(')[0]
+        # MD0 is raised exactly once, in the hv branch, after k2_rails_up() succeeded
+        self.assertEqual(enable.count('gpiod_set_value_cansleep(ctx->mode0, 1)'), 1)
+        self.assertLess(enable.index('k2_rails_up(ctx)'), enable.index('gpiod_set_value_cansleep(ctx->mode0, 1)'))
+        disable = self.src.split('static int k2_link_disable(')[1].split('static int k2_link_unprepare(')[0]
+        self.assertLess(disable.index('gpiod_set_value_cansleep(ctx->mode0, 0)'), disable.index('k2_rails_down(ctx)'))
+        down = self.src.split('static int k2_rails_down(')[1].split('static void k2_rails_down_retry(')[0]
+        self.assertNotIn('rails off by V3P3 removal', down)
+        self.assertIn('if (!bits_off) {', down)
+        self.assertIn('if (ctx->v3p3_on) {', down)
+
     def test_dsi_post_disable_patch_is_series(self):
         patch = (PATCH_DIR / '0017-drm-msm-dsi-post-disable-only-powered.patch').read_text()
         self.assertIn('bool link_powered;', patch)

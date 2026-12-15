@@ -10,6 +10,9 @@ timing bytes, and the factory GPIO map. The calibrated VCOM is not
 assumed: the only PMIC write is ENABLE (0x09) bits 0/1, HV needs
 hv=1 plus a DT onyx,expected-vcom-dvr matching the read-back DVR,
 and the shipped fragment sets no expectation, so HV stays off.
+Wire geometry 325x1423 is derived from the factory /eink-timings by the
+factory onyx_epdc_set_timing(); MD0 is raised only after the rails are
+confirmed up; rails-off is confirmed only by an ENABLE read-back.
 Evidence: OFFLINE (compile-only; no device run).
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
@@ -51,7 +54,7 @@ new file mode 100644
 index 0000000..b5ddaf8
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-onyx-k2-link.c
-@@ -0,0 +1,765 @@
+@@ -0,0 +1,786 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Onyx Boox Kon-Tiki 2 e-ink wire link (EXPERIMENTAL, OFFLINE only).
@@ -88,18 +91,26 @@ index 0000000..b5ddaf8
 + *    sets no expected-vcom-dvr, so HV cannot arm at all until the real
 + *    factory DVR is read on hardware and entered into the DT by hand.
 + *  - With hv=0 (default) enable runs the same checks READ-ONLY (under the
-+ *    3.0 V PMIC supply) and logs the DVR/timing values; rails stay off.
++ *    3.0 V PMIC supply) and logs the DVR/timing values; rails stay off and
++ *    the bridge outputs (MD0) stay disabled.
++ *  - MD0 is raised only after the rails are confirmed up, and rails-off is
++ *    confirmed only by an ENABLE read-back (never by removing V3P3).
 + *  - Enable refuses HV unless the bridge prepare succeeded and both DSI link
 + *    clocks are enabled at the mode rate; a missing POK is always fatal.
 + *  - A delayed-work backstop forces the rails off hv_max_ms after rails-up;
 + *    if rails-off cannot be confirmed it re-arms until it can.
 + *
-+ * The "panel" presents the software-TCON wire geometry (285x1423 RGB888,
++ * The "panel" presents the software-TCON wire geometry (325x1423 RGB888,
 + * command mode, 2 lanes) to the DSI host: one DRM commit = one wire frame,
-+ * computed by userspace (the SEPDC engine). Whether the K2 wire geometry
-+ * equals the Note Air 285x1423 stream is UNKNOWN; htotal/refresh are module
-+ * parameters for the low-voltage link bring-up stage. Defaults follow the
-+ * factory eink-timings (90 Hz, 40 MHz SDCLK): 310 * 1426 * 90 ~= 39.8 MHz.
++ * computed by userspace (the SEPDC engine). 325x1423 is what the factory
++ * onyx_epdc_set_timing() derives from the K2 /eink-timings node (hsync 15,
++ * left 10, right 70 - 4, 1872 * 2 / 16 data words; 1404 + 1 + 4 + 14 lines),
++ * VERIFIED_SOURCE by executing the factory code offline; the Note Air
++ * 285x1423 stream does not apply to K2. The DSI pixel clock the bridge
++ * accepts is UNKNOWN (factory SYSPLL3 differs from the Note Air): htotal and
++ * refresh are placeholders for the low-voltage link stage only, chosen so
++ * the average word rate (325 * 1423 * 85 = 39.3 M/s) stays below the factory
++ * 40 MHz SDCLK: 350 * 1426 * 85 ~= 42.4 MHz pclk.
 + */
 +
 +#include <linux/clk.h>
@@ -119,16 +130,20 @@ index 0000000..b5ddaf8
 +#include <drm/drm_panel.h>
 +#include <drm/drm_probe_helper.h>
 +
-+static unsigned int htotal = 310;
-+module_param(htotal, uint, 0644);
-+MODULE_PARM_DESC(htotal, "line length in pixel clocks (>= 287)");
++#define K2_LINE_WORDS	325	/* LSL 15 + LBL 10 + LEL 66 + LDL 234 */
++#define K2_LINES	1423	/* FSL 1 + FBL 4 + 1404 + FEL 14 */
 +
-+static unsigned int refresh = 90;
++static unsigned int htotal = 350;
++module_param(htotal, uint, 0644);
++MODULE_PARM_DESC(htotal, "line length in pixel clocks (>= 327)");
++
++static unsigned int refresh = 85;
 +module_param(refresh, uint, 0644);
 +MODULE_PARM_DESC(refresh, "frame (timer) rate in Hz");
 +
++/* 0444: HV can be requested on the kernel command line only, never at runtime */
 +static bool hv;
-+module_param(hv, bool, 0644);
++module_param(hv, bool, 0444);
 +MODULE_PARM_DESC(hv, "allow MAX17135 HV rails at enable (default off; also needs onyx,expected-vcom-dvr in DT)");
 +
 +static unsigned int link_refusals;
@@ -190,23 +205,24 @@ index 0000000..b5ddaf8
 +	struct mutex lock;		/* rails */
 +	struct delayed_work hv_timeout;
 +	bool bridge_up, rails_up;
++	bool v3p3_on;			/* rails_up's V3P3 reference is held */
 +	int expected_dvr;		/* -1: no DT expectation, HV can never arm */
 +};
 +
 +static void k2_link_fill_mode(struct drm_display_mode *m)
 +{
-+	unsigned int ht = clamp(htotal, 287u, 2048u), hz = clamp(refresh, 10u, 120u);
++	unsigned int ht = clamp(htotal, K2_LINE_WORDS + 2u, 2048u), hz = clamp(refresh, 10u, 120u);
 +
 +	*m = (struct drm_display_mode) {
-+		.clock = ht * 1426 * hz / 1000,
-+		.hdisplay = 285,
-+		.hsync_start = 285 + 1,
-+		.hsync_end = 285 + 2,
++		.clock = ht * (K2_LINES + 3) * hz / 1000,
++		.hdisplay = K2_LINE_WORDS,
++		.hsync_start = K2_LINE_WORDS + 1,
++		.hsync_end = K2_LINE_WORDS + 2,
 +		.htotal = ht,
-+		.vdisplay = 1423,
-+		.vsync_start = 1423 + 1,
-+		.vsync_end = 1423 + 2,
-+		.vtotal = 1426,
++		.vdisplay = K2_LINES,
++		.vsync_start = K2_LINES + 1,
++		.vsync_end = K2_LINES + 2,
++		.vtotal = K2_LINES + 3,
 +		.width_mm = 158,	/* factory qcom,mdss-pan-physical-width-dimension 0x9e */
 +		.height_mm = 119,	/* factory qcom,mdss-pan-physical-height-dimension 0x77 */
 +		.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
@@ -339,9 +355,12 @@ index 0000000..b5ddaf8
 +}
 +
 +/*
-+ * Turn the HV rails off. Returns 0 only when either the PMIC ENABLE bits are
-+ * read back clear or V3P3 was actually disabled; otherwise keeps rails_up set
-+ * so the caller can re-arm the backstop and logs the unconfirmed state.
++ * Turn the HV rails off: VCOM_EN, EN, max_wait, V3P3 (the stock order).
++ * Returns 0 only when ENABLE reads back with EN/VCOM_EN clear. Removing V3P3
++ * is NOT a confirmation: which K2 rail feeds the MAX17135 IN and VDD pins is
++ * UNKNOWN (factory DT: vddi2c = pm660_l11, vddio = epd_vddio, vdd = l8), so
++ * HV may outlive V3P3. Unconfirmed: rails_up/hv_on stay set, the caller
++ * re-arms the retry and must not power the bridge supplies down under it.
 + */
 +static int k2_rails_down(struct k2_link *ctx)
 +{
@@ -357,23 +376,23 @@ index 0000000..b5ddaf8
 +		ret = -EIO;
 +	v = max_read(ctx, MAX_ENABLE);
 +	bits_off = v >= 0 && !(v & (MAX_EN | MAX_VCOM_EN));
-+	if (!bits_off) {
++	if (!bits_off)
 +		dev_err(ctx->dev, "MAX17135 ENABLE=0x%x after rails-off\n", v);
-+		ret = -EIO;
-+	}
 +	msleep(MAX_WAIT_MS);
-+	disable_ret = regulator_disable(ctx->v3p3);
-+	if (disable_ret)
-+		dev_err(ctx->dev, "MAX17135 V3P3 off failed: %d\n", disable_ret);
++	if (ctx->v3p3_on) {
++		disable_ret = regulator_disable(ctx->v3p3);
++		if (disable_ret)
++			dev_err(ctx->dev, "MAX17135 V3P3 off failed: %d\n", disable_ret);
++		else
++			ctx->v3p3_on = false;
++	}
 +
-+	if (!bits_off && disable_ret) {
++	if (!bits_off) {
 +		dev_err(ctx->dev, "MAX17135 rails off NOT confirmed (ENABLE=0x%x, V3P3=%d)\n",
 +			v, disable_ret);
 +		return -EIO;
 +	}
-+	if (!bits_off)
-+		dev_warn(ctx->dev, "MAX17135 rails off by V3P3 removal; ENABLE not read back\n");
-+	else if (ret || disable_ret)
++	if (ret || disable_ret)
 +		dev_warn(ctx->dev, "MAX17135 ENABLE clear but power-down reported errors\n");
 +	ctx->rails_up = false;
 +	hv_on = false;
@@ -467,6 +486,7 @@ index 0000000..b5ddaf8
 +	ret = regulator_enable(ctx->v3p3);
 +	if (ret)
 +		return ret;
++	ctx->v3p3_on = true;
 +	ctx->rails_up = true;	/* from here on, k2_rails_down() undoes it */
 +
 +	ret = k2_pmic_check(ctx);
@@ -592,15 +612,19 @@ index 0000000..b5ddaf8
 +		mutex_unlock(&ctx->lock);
 +		return -ENODEV;
 +	}
-+	gpiod_set_value_cansleep(ctx->mode0, 1);	/* DBI-B: stock output_enable(1) */
++	/*
++	 * MD0 (stock output_enable) only after V3P3, EN and VCOM_EN, as the
++	 * factory epdc_task orders it: the bridge must not drive the panel
++	 * inputs while the panel-side supplies are off. hv=0 never sets it.
++	 */
 +	if (hv) {
 +		ret = k2_link_check(ctx);
 +		if (!ret)
 +			ret = k2_rails_up(ctx);
-+		if (ret) {
++		if (ret)
 +			dev_err(ctx->dev, "hv=1 requested but refused/failed (%d): rails stay off\n", ret);
-+			gpiod_set_value_cansleep(ctx->mode0, 0);
-+		}
++		else
++			gpiod_set_value_cansleep(ctx->mode0, 1);
 +	} else {
 +		ret = k2_enable_off_precheck(ctx);
 +		if (ret) {
@@ -633,12 +657,12 @@ index 0000000..b5ddaf8
 +
 +	cancel_delayed_work_sync(&ctx->hv_timeout);
 +	mutex_lock(&ctx->lock);
++	gpiod_set_value_cansleep(ctx->mode0, 0);	/* stock frame_done: output_enable(0) first */
 +	ret = k2_rails_down(ctx);
 +	if (ret) {
 +		dev_err(ctx->dev, "rails off not confirmed on disable: retrying\n");
 +		mod_delayed_work(system_wq, &ctx->hv_timeout, msecs_to_jiffies(100));
 +	}
-+	gpiod_set_value_cansleep(ctx->mode0, 0);	/* stock frame_done: output_enable(0) */
 +	mutex_unlock(&ctx->lock);
 +	return ret;
 +}
@@ -767,7 +791,7 @@ index 0000000..b5ddaf8
 +		drm_panel_remove(&ctx->panel);
 +		return ret;
 +	}
-+	dev_info(dev, "K2 e-ink link: 285x1423 RGB888, DSI cmd mode, 2 lanes; bridge %s, pmic %s; hv=%d, expected_dvr=%d\n",
++	dev_info(dev, "K2 e-ink link: 325x1423 RGB888, DSI cmd mode, 2 lanes; bridge %s, pmic %s; hv=%d, expected_dvr=%d\n",
 +		 dev_name(&ctx->tc->dev), dev_name(&ctx->pmic->dev), hv, ctx->expected_dvr);
 +	return 0;
 +}
