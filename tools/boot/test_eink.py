@@ -7,6 +7,7 @@ with a synthetic waveform, and the fail-closed invariants of the kernel
 link driver patch (0015): only ENABLE (0x09) may be written to the
 MAX17135, HV defaults off and can never arm without a DT VCOM expectation.
 """
+import hashlib
 import struct
 import subprocess
 import sys
@@ -122,9 +123,40 @@ class TestEpdcRender(unittest.TestCase):
         return bytes(1 if (i // 32) < (i % 32) else 0 for i in range(1024))
 
     def test_geometry_constants(self):
-        self.assertEqual(epdc.DATA0, 1469)
-        self.assertEqual(epdc.LINE_WORDS, 285)
-        self.assertEqual(epdc.WORDS, 285 * 1423)
+        # K2 factory /eink-timings through the factory onyx_epdc_set_timing()
+        self.assertEqual((epdc.K2.lsl, epdc.K2.lbl, epdc.K2.lel, epdc.K2.ldl), (15, 10, 66, 234))
+        self.assertEqual((epdc.K2.fsl, epdc.K2.fbl, epdc.K2.fel), (1, 4, 14))
+        self.assertEqual(epdc.DATA0, 1655)
+        self.assertEqual(epdc.LINE_WORDS, 325)
+        self.assertEqual(epdc.WORDS, 325 * 1423)
+
+    def test_template_matches_factory_code_and_glassine(self):
+        # Oracles, computed offline (EINK_ARCHITECTURE_AUDIT.md, section 3.3):
+        # K2: the factory kernel's onyx_epdc_set_timing() +
+        #     ebc_set_timing_buf_16bits_v1() machine code, executed with the
+        #     K2 DTB /eink-timings values;
+        # NA1: GlassineOS epd_template() (C, hardware-tested on the Note Air)
+        #     and the same factory machine code with the Note Air values.
+        want = {
+            'k2': 'd7b6cde13b298820f3c199062490d4a9382c1fa23278e35ec61a56e496737e68',
+            'na1': '534a978825ccac136d22f6a69b09a6aac2476035a6c638fcc692066bf46475e3',
+        }
+        for name, t in (('k2', epdc.K2), ('na1', epdc.NA1)):
+            words = epdc.control_template(t)
+            got = hashlib.sha256(struct.pack(f'<{t.words}I', *words)).hexdigest()
+            self.assertEqual(got, want[name], name)
+
+    def test_k2_gate_clock_default_window(self):
+        # no gdck_sta/lgonl in the K2 DTB: the factory falls back to
+        # GDCLK on words [line/8, line) of every scanned line
+        words = epdc.control_template(epdc.K2)
+        line = [w & epdc.GDCLK for w in words[2 * 325:3 * 325]]
+        self.assertEqual(line.index(epdc.GDCLK), 325 >> 3)
+        self.assertEqual(sum(1 for w in line if w), 325 - (325 >> 3))
+
+    def test_timing_refuses_unknown_versions(self):
+        with self.assertRaises(wbf.WbfError):
+            epdc.Timing(**dict(epdc.K2_EINK_TIMINGS, timing_version=1))
 
     def test_level_mapping_is_panel_16_levels(self):
         self.assertEqual(epdc.level5(0), 0)
