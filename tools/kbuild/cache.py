@@ -89,13 +89,26 @@ def _check_tree(src, pins):
 
 
 def _rmtree_force(p):
-    def onerr(fn, path, exc):
-        try:
-            os.chmod(path, 0o755)
-            fn(path)
-        except OSError:
-            raise exc[1]
-    shutil.rmtree(p, ignore_errors=True, onerror=onerr)
+    p = Path(p)
+    if not p.exists() and not p.is_symlink():
+        return
+    # Read-only source trees (dirs 0555) cannot be unlinked until the parent
+    # directory is writable; chmod top-down before removing.
+    try:
+        for root, dirs, _files in os.walk(p):
+            try:
+                os.chmod(root, 0o755)
+            except OSError:
+                pass
+            for d in dirs:
+                try:
+                    os.chmod(os.path.join(root, d), 0o755)
+                except OSError:
+                    pass
+        os.chmod(p, 0o755)
+    except OSError:
+        pass
+    shutil.rmtree(p, ignore_errors=True)
 
 
 def _marker_ok(dest, want):
