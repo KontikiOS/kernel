@@ -1,13 +1,10 @@
 # Kon-Tiki 2 E-Ink hardware bring-up runbook (staged, supervised)
 
-> Not executed. This runbook is the **only** authorized path from the offline
-> `experimental-eink` image to a first pixel. Every stage stops at its gate;
-> a failed gate means *stop and record*, never "try a different voltage/timing".
-> RAM-only (`fastboot boot`) always — see `docs/milestones/M2-handoff.md` for
-> the host procedure, stock-Android checks and recovery. Never `flash`/`erase`.
->
-> Independent audit findings and fixes are in
-> [`EINK_INDEPENDENT_AUDIT.md`](../../EINK_INDEPENDENT_AUDIT.md).
+> **Historical, not executed. Do not follow the stages below.** Use
+> [`EINK_HARDWARE_VALIDATION_PLAN.md`](../../EINK_HARDWARE_VALIDATION_PLAN.md).
+> The K2 wire template is 325×1423, 39.785 MHz is obsolete and the actual
+> stock clock is unverified. MD0 stays low in the LV image, so H3 does not
+> validate enabled bridge outputs. Removing V3P3 does not prove HV is off.
 
 Global abort rules (from `hw-discovery/docs/display/FIRST_PIXEL_PLAN.md`):
 
