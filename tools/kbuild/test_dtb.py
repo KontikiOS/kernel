@@ -380,6 +380,19 @@ class TestNegativeControls(unittest.TestCase):
         finally:
             frag.write_text(orig)
 
+    def test_dvfs_without_nvmem_consumer_link_is_rejected(self):
+        # Declared qfprom cells without the diag node's nvmem-cells
+        # phandles leave the driver's by-name lookup unresolvable.
+        frag = profiles.DTS_DIR / 'frag-dvfs-ro.dtsi'
+        orig = frag.read_text()
+        try:
+            frag.write_text('\n'.join(
+                line for line in orig.splitlines()
+                if not line.lstrip().startswith('nvmem-cells')))
+            self._check('experimental-dvfs-ro', None, 'nvmem-cells')
+        finally:
+            frag.write_text(orig)
+
     def test_deep_idle_state_is_rejected(self):
         self._check('idle-safe', lambda t: t + '&CPU0 { cpu-idle-states = <&PERF_CPU_SLEEP_1>; };\n',
                     'retention')

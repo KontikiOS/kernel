@@ -26,7 +26,20 @@ test -L /sys/bus/platform/drivers/kontiki2-osm-diag/*/driver 2>/dev/null \
 	|| ls /sys/bus/platform/drivers/kontiki2-osm-diag/ >/dev/null
 
 echo "--- DVFS EFUSE (qfprom nvmem; safest, read first) ---"
-cat "$DVFS/efuse"
+EFUSE_OUT=$(cat "$DVFS/efuse")
+printf '%s\n' "$EFUSE_OUT"
+# Fail closed: without a speedbin the OSM/CPRh dumps below cannot be
+# interpreted against the right LUT, and the driver reports efuse
+# failure inline while still returning success to cat.
+case "$EFUSE_OUT" in
+*unavailable*)
+	echo 'efuse unavailable: refusing OSM/CPRh reads (no speedbin)' >&2
+	exit 1 ;;
+*"speedbin_candidate(word>>29&7)="*) ;;
+*)
+	echo 'efuse output lacks speedbin_candidate: refusing OSM/CPRh reads' >&2
+	exit 1 ;;
+esac
 
 echo "--- DVFS OSM PWRCL (silver, cpu@0..3) ---"
 cat "$DVFS/osm-pwrcl"

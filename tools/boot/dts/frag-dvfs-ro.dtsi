@@ -28,6 +28,10 @@
 		reg-names = "osm", "pwrcl-pll", "perfcl-pll",
 			    "cprh-apc0", "cprh-apc1";
 		status = "okay";
+		/* Consumer link: without these the driver's nvmem_cell_get() by
+		 * name can never resolve to the qfprom cells below. */
+		nvmem-cells = <&cpu_speedbin_word>, <&cpu_speedbin_word1>;
+		nvmem-cell-names = "cpu-speedbin-word", "cpu-speedbin-word1";
 		qcom,read-only;
 		/* CPRh functional corners: apc0 (pwrcl) 8, apc1 (perfcl) 7. */
 		qcom,corner-counts = <8 7>;

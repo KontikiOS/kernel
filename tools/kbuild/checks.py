@@ -166,6 +166,22 @@ def dvfs_readonly(plan, root, doc):
         errs.append('dvfs-ro: qcom,read-only is required (driver refuses to probe without it)')
     if 'qcom,active-scaling-experimental' in n.props:
         errs.append('dvfs-ro: qcom,active-scaling-experimental is forbidden (active scaling is BLOCKED)')
+    # The driver fetches efuse words by cell name; without the consumer
+    # phandles the qfprom cells are declared but unreachable and every
+    # speedbin-dependent readout is void.
+    names = ('cpu-speedbin-word', 'cpu-speedbin-word1')
+    cell_names = n.props.get('nvmem-cell-names', '')
+    if [cell_names.find(f'"{x}"') for x in names] != sorted(
+            cell_names.find(f'"{x}"') for x in names) or -1 in (
+            cell_names.find(f'"{x}"') for x in names):
+        errs.append('dvfs-ro: nvmem-cell-names must list cpu-speedbin-word, cpu-speedbin-word1 in driver order')
+    pm = dt.phandle_map(root)
+    targets = []
+    for group in dt.cells(n.props.get('nvmem-cells', '')):
+        targets += [pm.get(ph) for ph in group]
+    if [t.name if t else None for t in targets] != [f'{x}@4130' if i == 0 else f'{x}@4134'
+                                                     for i, x in enumerate(names)]:
+        errs.append('dvfs-ro: nvmem-cells must resolve to cpu-speedbin-word@4130 and cpu-speedbin-word1@4134')
     if dt.cells(n.props.get('qcom,corner-counts', ''))[:1] != [[8, 7]]:
         errs.append(f"dvfs-ro: qcom,corner-counts must be <8 7> (factory apc0/apc1), got {n.props.get('qcom,corner-counts')}")
     for cpu in root.walk():

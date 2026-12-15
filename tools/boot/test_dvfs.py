@@ -170,6 +170,18 @@ class TestClusterMapping(unittest.TestCase):
         self.assertIn("cpu-speedbin-word1@4134", FRAG)
         # 0x784130 - 0x780000 = 0x4130 (qfprom base in sdm630.dtsi).
         self.assertEqual(0x784130 - 0x780000, 0x4130)
+        # Declared cells are useless unless the diag node consumes them:
+        # the driver's by-name nvmem_cell_get() needs these phandles.
+        self.assertIn("nvmem-cells = <&cpu_speedbin_word>, <&cpu_speedbin_word1>;", FRAG)
+        self.assertIn('nvmem-cell-names = "cpu-speedbin-word", "cpu-speedbin-word1";', FRAG)
+
+    def test_diag_script_stops_without_speedbin(self):
+        # efuse failure is reported inline with exit success by the
+        # driver; the script must refuse OSM/CPRh reads in that case.
+        script = (BOOT_DIR / "dvfs-diag.sh").read_text()
+        self.assertIn("*unavailable*)", script)
+        self.assertIn("refusing OSM/CPRh reads (no speedbin)", script)
+        self.assertLess(script.index("*unavailable*)"), script.index('"$DVFS/osm-pwrcl"'))
 
 
 class TestFailClosed(unittest.TestCase):
