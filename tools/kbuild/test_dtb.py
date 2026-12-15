@@ -419,6 +419,23 @@ class TestNegativeControls(unittest.TestCase):
 
 @testenv.needs_inputs
 class TestPatchApplication(unittest.TestCase):
+    def test_mutually_exclusive_touchscreen_groups_fail_when_unioned(self):
+        enhanced = set(PLANS['diag-touchscreen-stockseq'].patch_groups)
+        legacy = set(PLANS['diag-touchscreen-l11-stockseq'].patch_groups)
+        self.assertNotEqual(enhanced, legacy)
+        with tempfile.TemporaryDirectory() as t:
+            mini = Path(t)
+            files = set()
+            for p in patchset.select(enhanced | legacy):
+                files |= set(re.findall(r'^\+\+\+ b/(\S+)', (patchset.PATCH_DIR / p['file']).read_text(), re.M))
+            for f in files:
+                if (testenv.pristine() / f).is_file():
+                    (mini / f).parent.mkdir(parents=True, exist_ok=True)
+                    (mini / f).write_bytes((testenv.pristine() / f).read_bytes())
+            import io
+            with self.assertRaises(patchset.PatchError):
+                patchset.apply(mini, enhanced | legacy, io.StringIO())
+
     def test_every_profile_patch_set_applies_with_zero_fuzz_and_is_deterministic(self):
         pristine = testenv.pristine()
         sets = {tuple(p.patch_groups) for p in PLANS.values()}
@@ -441,6 +458,20 @@ class TestPatchApplication(unittest.TestCase):
                     results.append({f: hashlib.sha256((mini / f).read_bytes()).hexdigest()
                                     for f in sorted(files) if (mini / f).is_file()})
             self.assertEqual(results[0], results[1], groups)
+
+    def test_profile_patch_trees_are_scoped_and_reused(self):
+        plans = profiles.plans()
+        enhanced = testenv.patched_tree(plans['diag-touchscreen-stockseq'].patch_groups)
+        legacy = testenv.patched_tree(plans['diag-touchscreen-l11-stockseq'].patch_groups)
+        self.assertNotEqual(enhanced, legacy)
+        enh_src = (enhanced / 'drivers/input/touchscreen/edt-ft5x06.c').read_text()
+        leg_src = (legacy / 'drivers/input/touchscreen/edt-ft5x06.c').read_text()
+        self.assertIn('edt_ft5436_dg', enh_src)
+        self.assertNotIn('edt_ft5436_diag', enh_src)
+        self.assertIn('edt_ft5436_diag', leg_src)
+        self.assertNotIn('edt_ft5436_dg', leg_src)
+        self.assertEqual(testenv.patched_tree(plans['experimental-battery'].patch_groups),
+                         testenv.patched_tree(plans['idle-safe'].patch_groups))
 
     def test_ng_mappings_fix_lands(self):
         with tempfile.TemporaryDirectory() as t:
