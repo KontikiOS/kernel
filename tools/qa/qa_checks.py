@@ -17,7 +17,7 @@ class Ctx:
     def __init__(self, profile, features, evidence, config_symbols, policy,
                  cmdline_expected, steps, user_answers, user_step_ids,
                  device_expected, device_observed, image_match, soak_requested,
-                 allow_forbid_config=()):
+                 allow_forbid_config=(), paused_waiting=False):
         self.profile = profile
         self.features = set(features)
         self.evidence = evidence or {}          # name -> text | None
@@ -32,6 +32,7 @@ class Ctx:
         self.image_match = image_match          # True|False|None
         self.soak_requested = soak_requested or 0
         self.allow_forbid_config = set(allow_forbid_config or ())
+        self.paused_waiting = bool(paused_waiting)
 
 
 def _r(cid, status, detail, refs=()):
@@ -154,37 +155,56 @@ def run_checks(ctx):
         # (an unresolved profile must not PASS on an empty policy).
         out.append(_r("kernel_config_policy", BLOCKED, "kernel config policy unavailable"))
     else:
-        def _req(entry, default="y"):
-            name, _eq, val = str(entry).partition("=")
-            return name, val or default
+        def _assertion(entry):
+            text = str(entry).strip()
+            if text.startswith("#") and text.endswith(" is not set"):
+                return text[2:-len(" is not set")].strip(), "n"
+            name, eq, val = text.partition("=")
+            return name.strip(), val.strip() if eq else "y"
+
         problems = []
-        for entry in ctx.policy.get("debian_required_config", []):
-            sym, want = _req(entry)
-            if ctx.config.get(sym) != want:
-                problems.append(f"{sym}!={want}")
+
+        def _check_list(entries, label=""):
+            for entry in entries or []:
+                sym, want = _assertion(entry)
+                got = ctx.config.get(sym, "n")
+                if got != want:
+                    suffix = f" ({label})" if label else ""
+                    problems.append(f"{sym}!={want} (got {got}){suffix}")
+
+        _check_list(ctx.policy.get("debian_required_config"))
         if "emmc-ro" in F:
             if not ctx.policy.get("storage_requires_config"):
                 out.append(_r("kernel_config_policy", BLOCKED,
                               "storage config policy unavailable", ["kernel_config"]))
                 problems = None
             else:
-                for entry in ctx.policy.get("storage_requires_config", []):
-                    sym, want = _req(entry)
-                    if ctx.config.get(sym) != want:
-                        problems.append(f"{sym}!={want}")
+                _check_list(ctx.policy.get("storage_requires_config"))
+        feature_reqs = ctx.policy.get("feature_required_config") or {}
+        for feat in sorted(F):
+            _check_list(feature_reqs.get(feat, []), f"feature {feat}")
         if problems is not None:
             if "emmc-ro" not in F:
                 for entry in ctx.policy.get("no_storage_forbids_config", []):
-                    sym, _w = _req(entry)
-                    if ctx.config.get(sym) == "y":
-                        problems.append(f"forbidden without storage profile {sym}")
+                    sym, _w = _assertion(entry)
+                    got = ctx.config.get(sym, "n")
+                    if got != "n":
+                        problems.append(f"forbidden without storage profile {sym}={got}")
             for sym, _why in ctx.policy.get("forbid_config", {}).items():
                 allowed = sym in ctx.allow_forbid_config or \
                     (ctx.profile == "experimental-eink" and sym == "CONFIG_DRM")
-                if ctx.config.get(sym) == "y" and not allowed:
-                    problems.append(f"forbidden {sym}")
-            if ctx.config.get("CONFIG_CHARGER_QCOM_SMB2") == "y" and "charger-monitor" not in F:
-                problems.append("CONFIG_CHARGER_QCOM_SMB2=y only allowed in charging-monitor")
+                val = ctx.config.get(sym, "n")
+                if val in ("y", "m") and not allowed:
+                    problems.append(f"forbidden {sym}={val}")
+            smb2 = ctx.config.get("CONFIG_CHARGER_QCOM_SMB2", "n")
+            if "charger-monitor" not in F:
+                if smb2 != "n":
+                    problems.append(f"CONFIG_CHARGER_QCOM_SMB2={smb2} only allowed in charging-monitor")
+            else:
+                if smb2 != "y":
+                    problems.append("charging-monitor requires CONFIG_CHARGER_QCOM_SMB2=y")
+            if ctx.config.get("CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL", "n") != "n":
+                problems.append("CONFIG_CHARGER_QCOM_SMB2_ACTIVE_EXPERIMENTAL must stay unset")
             out.append(_r("kernel_config_policy", FAIL if problems else PASS,
                           ", ".join(problems) if problems else "config satisfies profiles.json policy",
                           ["kernel_config"]))
@@ -487,10 +507,14 @@ def run_checks(ctx):
             out.append(_r("eink_config_policy", BLOCKED, "kernel config evidence missing"))
         else:
             problems = []
-            if ctx.config.get("CONFIG_FB") == "y":
-                problems.append("CONFIG_FB=y forbidden")
-            if "eink-probe" in F and ctx.config.get("CONFIG_DRM") == "y":
-                problems.append("CONFIG_DRM=y forbidden in eink-probe")
+            if ctx.config.get("CONFIG_FB", "n") != "n":
+                problems.append("CONFIG_FB must be unset")
+            if "eink-probe" in F and ctx.config.get("CONFIG_DRM", "n") != "n":
+                problems.append("CONFIG_DRM must be unset in eink-probe")
+            if "eink" in F:
+                for sym in ("CONFIG_DRM", "CONFIG_DRM_MSM", "CONFIG_DRM_PANEL_ONYX_K2_LINK"):
+                    if ctx.config.get(sym) != "y":
+                        problems.append(f"{sym}!=y (eink)")
             out.append(_r("eink_config_policy", FAIL if problems else PASS,
                           ", ".join(problems) if problems else "DRM/FB policy satisfied", ["kernel_config"]))
 
@@ -520,7 +544,10 @@ def run_checks(ctx):
 
     # --- recovery ------------------------------------------------------------------------------
     if "reboot_android" not in steps:
-        if step_ok("boot"):
+        if getattr(ctx, "paused_waiting", False) and step_ok("boot"):
+            out.append(_r("return_to_android", WAITING,
+                          "paused for operator confirmation before recovery; resume to return to Android"))
+        elif step_ok("boot"):
             out.append(_r("return_to_android", FAIL,
                           "booted but reboot_android step not in plan; recovery to Android not attempted"))
         else:
