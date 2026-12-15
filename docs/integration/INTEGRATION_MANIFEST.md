@@ -186,3 +186,31 @@ Rebuilds (`kbuild.py build --force`, all gates pass):
 - `idle-safe`: `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` (bit-identical to the historical digest above)
 
 No image was run on hardware.
+
+## Stage A checkpoint (integration/final-consolidation, tag `stage-a-checkpoint`)
+Base `integration/overnight-all@91ad338` + ts-audit `b8ee16d` (logical group: l11 floor, diag v2, stockseq 0021, investigation doc; earlier ts-qa group was already in) + suspend-research `fdc8573 055592f 2889a72` + qa-framework `0cb902b 059aa7f 9a7ca5b`. Offline only, no device.
+Renumbering: ts-audit 0017 -> **0021** (0016 -> 0020 was already done; 0020 content replaced by the ts-audit version). Series 0000-0021, sha256 verified.
+Conflict resolutions: `FT5436_STOCK_VS_MAINLINE.md`, `POWER_RAILS.md`, `INTEGRATION_MANIFEST.md`, `SUBSYSTEM_STATUS.md`; `profiles.json` features/profiles added by hand.
+Integration fixes found while merging (not in the source branches):
+* `tools/qa/checks.py` renamed `qa_checks.py`: it shadowed `tools/kbuild/checks.py` in the combined offline runner (ImportError in `kbuild test`).
+* `qa.profile_info`: `Plan.cmdline_extra` is a property, the call raised and was swallowed by `except Exception`, silently dropping all profile info (fallback). Now only ImportError falls back; the policy `CONFIG_X=y` strings are parsed correctly.
+* `qa_profiles.json` lacked `diag-touchscreen`, `diag-touchscreen-stockseq`, `experimental-dvfs-ro`; added as SUPERVISED_EXPERIMENTAL. New tests pin the overlay to the real kbuild profile list and forbid risky features in SAFE_READONLY.
+Invariants checked: l11 floor 1.80 V applies only where `KONTIKI2_RAIL_TOUCH`/`EINK` is defined (touchscreen, diag-touchscreen*, experimental-eink); `integrated`, `peripherals`, `idle-safe`, `eink-probe`, `base` are bit-identical to before. `touchscreen-stockseq` only in `diag-touchscreen-stockseq` (DTB test). No profile resolves CONFIG_SUSPEND/HIBERNATION/PM_SLEEP (test). Full offline gate: 191 tests, 0 failed, 0 skipped.
+| Profile | sha256 | vs 91ad338 |
+|---|---|---|
+| `integrated` | `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` | identical (hardware-verified) |
+| `diag-touchscreen` | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | changed (l11 1.80 V, diag v2) |
+| `diag-touchscreen-stockseq` | `4b55f613dcc283c837f78473b01b7ba2ec8785f8cea004843b7c2ec22c7706d1` | new |
+| `experimental-touchscreen` | `dc61187f930d2cf34b3b4d4975d9e2f578e6f8c3242a032bd1fb9216a8e71b3a` | changed (l11 1.80 V) |
+| `experimental-eink` | `eede80c8dcbd4970800174ef149202fdc1873280bece58e4bc9591c3c2cfbff0` | changed (l11 1.80 V shared rail) |
+| `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` | identical |
+| `experimental-wireless` | `166e8bd0e523e9e6ec70d3a91a46a64c7774e2c1661aee1135fba48170d5c300` | changed (suspend off; = suspend-research build) |
+| `idle-safe` | `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` | identical |
+| `experimental-dvfs-ro` | `59c89f1ef482e6d4187bc4e28d5616522bc6d5baf0d95a1f1d540130de8ccbbd` | identical |
+| `experimental-battery` | `ddba9260cc46960ae3c6d292f8ff4b792445450329d7d35e112f6d23b6b62b14` | identical |
+| `charging-monitor` | `58e45fcd5a60aa88754fc4801cbe26efadaf832af8b2526162a18117555d147a` | identical |
+| `experimental-audio` | `8b6939e40b90619c22bc584da2ae2d15f6efab8b886a79d1b9e94974132b18d4` | identical |
+| `peripherals` | `670810d33cccc69f4b5bee9a5a6f15925230e827a86983d0bdeccc48315d3ff2` | identical |
+| `base` | `f46ffef80d7df9e6f9da7c81bbadb2c4329fcb8294dae62c96f560cbd6f7e5e4` | identical |
+| `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` | identical |
+`storage-ro` was not rebuilt in Stage A (rebuilt in Stage B). Nothing here fixes the FT5436 ENXIO; `touchscreen-stockseq` is an unverified experiment.
