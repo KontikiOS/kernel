@@ -7,13 +7,24 @@ dependencies and checks. Dependencies are resolved automatically (`requires`), a
 `debian-ram` (`trixie-ram.config`) is implicit in every profile, which is what makes a build
 without the Debian prerequisites impossible.
 
+Profile status vocabulary (`integration/profiles.json`):
+
+- `VERIFIED_DEVICE` — that profile's recorded image was booted on the reader and passed its
+  hardware checks. It is tied to the recorded image SHA-256 and does **not** transfer to a
+  later rebuild.
+- `COMPONENTS_VERIFIED` — every component has separate hardware evidence, but the current
+  combined image has not passed the combined hardware regression; the current rebuild is
+  `VERIFIED_OFFLINE` only (see the runbook and `KERNEL_REMEDIATION_REPORT.md`).
+- `EXPERIMENTAL` — offline-only, isolated from storage; hardware validation pending.
+- `BLOCKED` — profile refuses to build until the named blocker is resolved.
+
 | Profile | Contains | Status | Notes |
 |---|---|---|---|
 | `recovery` | Linux 6.12, Debian RAM root, USB NCM/SSH, TLMM `<0 114>` | `VERIFIED_DEVICE` | the control; no opp-thermal, no lid |
 | `base` | recovery + `<8 4>`, SW_LID, RPM power domains, thermal, VADC | `VERIFIED_DEVICE` | M4 + M5 |
 | `peripherals` | base + LM3630A (12.5 mA, dark at boot), Power/Back keys, PM660L LPG LED | `VERIFIED_DEVICE` | M6; first build with SW_LID in the same image |
-| `storage-ro` | base + eMMC HS400, `MMC_RO_GUARD_LOCKED` | `VERIFIED_DEVICE` | M5 storage |
-| `integrated` | peripherals + eMMC | `VERIFIED_DEVICE` (QA 2026-12-14, 31-min soak) | combined image booted on hardware; open caveat: SDHCI `Reset 0x1 never completed` at 0.378 s |
+| `storage-ro` | base + eMMC HS400, `MMC_RO_GUARD_LOCKED` | `VERIFIED_DEVICE` (historical M5 baseline) | current guard-hardened rebuild is `VERIFIED_OFFLINE` only — hardware regression pending |
+| `integrated` | peripherals + eMMC | `COMPONENTS_VERIFIED` | every component is separately hardware-verified; historical combined image `2059c73d…` was `VERIFIED_DEVICE` (QA 2026-12-14, 31-min soak). Current guard-hardened rebuild is `VERIFIED_OFFLINE` only — **hardware regression pending** (integration runbook items 1–15). Old-run caveat: SDHCI `Reset 0x1 never completed` at 0.378 s |
 | `experimental-touchscreen` | peripherals + FT5436 | `EXPERIMENTAL` | device probe FAIL (ENXIO); chip-id/pinctrl changes are offline and do not fix it |
 | `experimental-battery` | peripherals + monitor-only fuel gauge + RRADC | `EXPERIMENTAL` | no charger driver |
 | `experimental-wireless` | peripherals + WCN3990 Wi-Fi/BT | `EXPERIMENTAL` | needs modem firmware |
