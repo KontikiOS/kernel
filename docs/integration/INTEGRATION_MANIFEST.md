@@ -150,7 +150,7 @@ All profiles built with `kbuild build --force -j2` under a 2-slot build lock; al
 `integrated` = `2059c73d…bf40f` (bit-identical to the hardware-verified image).
 | Profile | sha256 |
 |---|---|
-| `diag-touchscreen` | `eac0214036ea620f8679e8364366501c02d1101760f550a831cb48c6c297ef67` |
+| `diag-touchscreen` (**superseded / unsafe to boot**, no verified device boot) | `eac0214036ea620f8679e8364366501c02d1101760f550a831cb48c6c297ef67` |
 | `experimental-dvfs-ro` | `59c89f1ef482e6d4187bc4e28d5616522bc6d5baf0d95a1f1d540130de8ccbbd` |
 | `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` |
 | `experimental-touchscreen` | `f8750b58958f591a1515cf2ac0fd6a466ac667152f7304ba6a8f6e86a1aa9a59` |
@@ -199,8 +199,8 @@ Invariants checked: l11 floor 1.80 V applies only where `KONTIKI2_RAIL_TOUCH`/`E
 | Profile | sha256 | vs 91ad338 |
 |---|---|---|
 | `integrated` | `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f` | identical (hardware-verified) |
-| `diag-touchscreen` | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | changed (l11 1.80 V, diag v2) |
-| `diag-touchscreen-stockseq` | `4b55f613dcc283c837f78473b01b7ba2ec8785f8cea004843b7c2ec22c7706d1` | new |
+| `diag-touchscreen` | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | **superseded / unsafe to boot** |
+| `diag-touchscreen-stockseq` | `4b55f613dcc283c837f78473b01b7ba2ec8785f8cea004843b7c2ec22c7706d1` | **superseded / unsafe to boot** |
 | `experimental-touchscreen` | `dc61187f930d2cf34b3b4d4975d9e2f578e6f8c3242a032bd1fb9216a8e71b3a` | changed (l11 1.80 V) |
 | `experimental-eink` | `eede80c8dcbd4970800174ef149202fdc1873280bece58e4bc9591c3c2cfbff0` | changed (l11 1.80 V shared rail) |
 | `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` | identical |
@@ -226,3 +226,65 @@ Ported from `kernel-storage-audit`: `aa97863` (patch 0004: CMD44 blocked uncondi
 QEMU eMMC adversarial validation (this branch, `VERIFIED_OFFLINE`): kernel `Image` `3eb4f6757d010fa9424382c75850c53b98894b0391253661b2cc428a79203df5` (patched integrated source tree + QEMU virt/SDHCI-PCI config from storage-bringup, `CONFIG_MMC_RO_GUARD{,_LOCKED}=y`, clang 23.1.5, `-j2`), adversary `7d9ab4e052d63a9307081bb6df535c1e9badf9bf7d63503d2309a155a6e033d9` (identical to the audit's build), backing `emmc.img` pre == post `81d865bb684f173c03511fef0cae022b5e60d8533516e85e4545d617788e406a`, serial shows `konos-emmc-ro-guard-verified` and `konos-qemu-emmc-test-complete`. Limits: virtual card, the mrq-layer gate is not reachable from userspace (source-audited only), not the Samsung eMMC firmware.
 Full offline gate after Stage B: 191 tests, 0 failed, 0 skipped.
 The Stage A images in the table above that include `emmc-ro` are only `integrated` and `storage-ro`; every other profile hash is unaffected by Stage B (patch 0004 is in the `mmc-ro-guard` group only).
+
+## Audit freeze
+
+Worktree `kernel-final`, branch `integration/final-consolidation`, frozen at
+local tag `final-consolidation-audit-freeze`. Source baseline `dc438bc`; audit
+ports in `6673bdc`, identifier cleanup in `faa3685`. Per-profile build manifests
+and `SHA256SUMS` are in `build/<profile>/`; the builds record clean source
+`faa36854f24c8a2573c3363652e95d65032f9eed`.
+
+- `ts-audit@a786c59`: source patches 0016–0019 mapped to 0020–0023; all four
+  patch payloads retained. The enhanced probe assigns `tsdata->client` once,
+  before `pre-iovcc`; checked by the regression test and in both patched build
+  trees. The two legacy builds do not include the enhanced diagnostic; their
+  hashes match the audit's minimal l11 and l11+stockseq experiments.
+- `qa/framework-audit@2a3ea0f` (`5fa85fc`, `2a3ea0f` after `9a7ca5b`):
+  checks, evidence and runner matched against the source audit; transport
+  enforcement preserved with only a synthetic mock serial substituted.
+  Kept the QA module rename, fail-closed profile resolution, config policy
+  parsing and the complete profile overlay. Real transport not exercised.
+- MMC guard: resolved patch groups through every profile's transitive feature
+  dependencies. Only `integrated` and `storage-ro` select patch 0004; their
+  rebuilt digests match Stage B. Reused the Stage B QEMU PASS after checking
+  the retained QEMU artifacts and that the guard, QEMU fragment and harness
+  had not changed. No new QEMU execution; no physical-device claim.
+- Full offline gate: 217 tests, 0 failed, 0 skipped. All 18 buildable profiles
+  built under the two-slot lock at `-j2` and passed `kbuild verify` and image
+  hash checks. `experimental-dvfs-active` remains `BLOCKED` by policy.
+
+| Profile | Boot image SHA-256 (`VERIFIED_OFFLINE`) |
+|---|---|
+| `recovery` | `1312ffdd1eaecb06a4eb8e7caf0a7eeb781bb9f0960907f530e23ae4bf093fd5` |
+| `base` | `f46ffef80d7df9e6f9da7c81bbadb2c4329fcb8294dae62c96f560cbd6f7e5e4` |
+| `peripherals` | `670810d33cccc69f4b5bee9a5a6f15925230e827a86983d0bdeccc48315d3ff2` |
+| `storage-ro` | `95b846b0563b4ec4663942e9430386010d65b06e159747e287acb721705a9f25` |
+| `integrated` | `7a4893e488966a9d9bdd4c296c43e799ab82c28d7b06a975d9b26ba9d6edf98d` |
+| `experimental-touchscreen` | `dc61187f930d2cf34b3b4d4975d9e2f578e6f8c3242a032bd1fb9216a8e71b3a` |
+| `diag-touchscreen` | `17022eb598575e593ee7ef0a6349690637bcd8fa0ac5045e8355c3d469876d93` |
+| `diag-touchscreen-l11` | `8b92efb4558ce83a918e34c97a9e77ba1246bc572cdf7465508e21aacaa8dcb5` |
+| `diag-touchscreen-stockseq` | `84b9781060ab6765ee1ded7c3c8850afd506950f723f0c2ac308542498b283ed` |
+| `diag-touchscreen-l11-stockseq` | `e85de5d195b9178fdd6441bae1ef5077c34169c887e2cd78e9caae0f83b6fda5` |
+| `experimental-battery` | `ddba9260cc46960ae3c6d292f8ff4b792445450329d7d35e112f6d23b6b62b14` |
+| `experimental-wireless` | `166e8bd0e523e9e6ec70d3a91a46a64c7774e2c1661aee1135fba48170d5c300` |
+| `experimental-audio` | `8b6939e40b90619c22bc584da2ae2d15f6efab8b886a79d1b9e94974132b18d4` |
+| `charging-monitor` | `58e45fcd5a60aa88754fc4801cbe26efadaf832af8b2526162a18117555d147a` |
+| `idle-safe` | `1b1014be4ee80029da44438132eda3a0662e9cb6092581eacfc51488b033a7bc` |
+| `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` |
+| `experimental-eink` | `eede80c8dcbd4970800174ef149202fdc1873280bece58e4bc9591c3c2cfbff0` |
+| `experimental-dvfs-ro` | `59c89f1ef482e6d4187bc4e28d5616522bc6d5baf0d95a1f1d540130de8ccbbd` |
+
+**Superseded / unsafe to boot:** any image containing the enhanced diagnostic
+before the `tsdata->client` fix, including the following known digests:
+
+| Old image | SHA-256 | Evidence |
+|---|---|---|
+| `diag-touchscreen` v2 | `eac0214036ea620f8679e8364366501c02d1101760f550a831cb48c6c297ef67` | No verified device boot |
+| `diag-touchscreen` Stage A | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | Device attempt lost USB/NCM; no panic trace proving causality |
+| `diag-touchscreen-stockseq` Stage A | `4b55f613dcc283c837f78473b01b7ba2ec8785f8cea004843b7c2ec22c7706d1` | Same defective enhanced probe |
+
+The historical `integrated` baseline `2059c73d01b56ce4e404e7bac4e28ba3d0746ff5e38d545e6cff028f746bf40f`
+was rehashed at its evidence path and retains `VERIFIED_DEVICE`. Device
+identifiers were removed from the current tracked content; old commits
+remain intact for the Release Engineer.

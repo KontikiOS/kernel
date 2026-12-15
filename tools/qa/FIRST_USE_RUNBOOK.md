@@ -18,7 +18,7 @@ happens, stop and recover to stock Android per the integration runbook/M2.
 ```sh
 python3 tools/run_offline_tests.py            # must be green (172 tests at audit time)
 python3 tools/kbuild/kbuild.py release integrated
-sha256sum -c build/integrated/SHA256SUMS      # in the release output dir layout
+(cd build/integrated && sha256sum -c SHA256SUMS)
 ```
 
 Confirm in `build/integrated/manifest.json`: features are exactly
@@ -47,9 +47,17 @@ python3 tools/qa/qa.py plan --profile integrated \
     --build-manifest build/integrated/manifest.json \
     --out qa-plan-integrated.json
 python3 tools/qa/qa.py run --plan qa-plan-integrated.json   # dry-run
-python3 tools/qa/qa.py run --plan qa-plan-integrated.json \
-    --mock tools/qa/fixtures/integrated-pass                # offline replay
+python3 tools/qa/qa.py plan --profile integrated \
+    --image build/integrated/boot/kontiki2-integrated.img \
+    --expected-sha256 "$SHA" --expected-serial QA-TEST-0001 \
+    --kernel-config build/integrated/out/.config --out qa-plan-mock.json
+python3 tools/qa/qa.py run --plan qa-plan-mock.json \
+    --mock tools/qa/fixtures/integrated-pass
 ```
+
+For real QA, take the expected serial from the operator, not from discovery.
+Set `KONTIKI_QA_SERIAL` or create ignored `tools/qa/local.json` with an
+`expected_serial` field. Never commit generated plans containing the real serial.
 
 Dry-run must show `safety=SAFE_READONLY` (the operator is nevertheless
 physically present), step order
@@ -67,7 +75,7 @@ python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
 ```
 
 The framework boots a hash-verified snapshot of the image with
-`fastboot -s "$KONTIKI_QA_SERIAL" boot …` (RAM-only), collects the read-only evidence
+`fastboot -s <operator-provided serial> boot …` (RAM-only), collects the read-only evidence
 allowlist, soaks 3×60 s, then asks the operator prompts. **During each
 prompt the operator performs the action first, then answers:**
 

@@ -47,8 +47,8 @@ No physical write, erase, or bypass attempts were executed on the device.
     `vqmmc = 1800 mV` (`pm660_l8`).
 - **Device identity (`mmc1:0001`):**
   - `manfid=0x000015` (Samsung), `oemid=0x0100`, `name=DX68MB`, `hwrev=0x0`,
-    `fwrev=0x0900000000000000`, `date=12/2020`, `serial=0x<device-serial-redacted>`.
-  - `cid=150100445836384d4209XXXXXXXXc700`
+    `fwrev=0x0900000000000000`, `date=12/2020`.
+  - Unit-specific eMMC serial and CID omitted.
   - `csd=d02701320f5903fff6dbffef8e404000`
   - `EXT_CSD` sysfs fields: `rev=0x8` (eMMC 5.1), `pre_eol_info=0x01`,
     `life_time=0x01 0x01`, `raw_rpmb_size_mult=0x20` (4 MiB), `rel_sectors=0x1`,

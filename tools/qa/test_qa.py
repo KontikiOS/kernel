@@ -7,12 +7,14 @@ scenarios must end FAIL/BLOCKED — never PASS."""
 import fcntl
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -37,18 +39,20 @@ def make_config(path, profile):
 
 class QaSerialSourceTest(unittest.TestCase):
     def test_serial_comes_from_operator_not_source(self):
-        import os
-        self.assertEqual(qa._local_serial("CLI-1"), "CLI-1")
-        old = os.environ.pop("KONTIKI_QA_SERIAL", None)
-        try:
-            os.environ["KONTIKI_QA_SERIAL"] = "ENV-1"
-            self.assertEqual(qa._local_serial(None), "ENV-1")
-        finally:
-            os.environ.pop("KONTIKI_QA_SERIAL", None)
-            if old is not None:
-                os.environ["KONTIKI_QA_SERIAL"] = old
-        src = (HERE / "qa.py").read_text()
-        self.assertNotIn('default="9', src)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(qa, "HERE", Path(tmp)), \
+                patch.dict(os.environ, {}, clear=True):
+            args = qa.build_parser().parse_args(["plan", "--profile", "integrated",
+                                                 "--image", "test.img"])
+            self.assertIsNone(qa._local_serial(args.expected_serial))
+            local = Path(tmp) / "local.json"
+            local.write_text('{"expected_serial":"LOCAL-1"}')
+            self.assertEqual(qa._local_serial(None), "LOCAL-1")
+            with patch.dict(os.environ, KONTIKI_QA_SERIAL="ENV-1"):
+                self.assertEqual(qa._local_serial(None), "ENV-1")
+                self.assertEqual(qa._local_serial("CLI-1"), "CLI-1")
+            local.write_text("[]")
+            with self.assertRaises(qa.RefusedError):
+                qa._local_serial(None)
 
 
 class QaProfileClassTest(unittest.TestCase):

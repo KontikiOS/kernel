@@ -1,10 +1,10 @@
 # NEXT_HARDWARE_SESSION — supervised order of tests
 
-Branch `integration/overnight-all` (worktree `kernel-overnight`). Everything below is **offline-verified only**.
-Nothing here was run on a device. Operator present for every stage; one experimental subsystem per boot.
+Branch `integration/final-consolidation` (worktree `kernel-final`). These are future supervised steps, not authorization to boot.
+The rebuilt candidates are **offline-verified only**. Wait for the designated hardware owner to release the device and for explicit operator approval. One experimental subsystem per boot.
 
-Sources: `kernel-integration-eink@4b5d590` + E-Ink audit `6b938d1` + DVFS read-only `2ef8fd8` + FT5436 QA `b521173`.
-Commit of this branch at build time: see `build/<profile>/manifest.json` (`git.commit`) and the table in
+Sources include `ts-audit@a786c59` and `qa/framework-audit@2a3ea0f`.
+Build provenance: see `build/<profile>/manifest.json` (`integration_repo.head`) and the table in
 [INTEGRATION_MANIFEST.md](docs/integration/INTEGRATION_MANIFEST.md).
 
 ## Rules for the whole session (from AGENTS.md / QA brief)
@@ -21,8 +21,10 @@ hang or no NCM within the M2 window; unexplained reboot; any thermal zone > 70 �
 ## Images
 | # | Profile | sha256 | Status |
 |---|---|---|---|
-| 1 | `diag-touchscreen` | `90f0f8328a3ac86e77bb2edeebb78e602ee157248b05bdb72d6bff3128778b37` | l11 1.80 V + diag v2; differs from QA v2 `eac02140…` by design; the touchscreen QA owner has their own images |
-| 1b | `diag-touchscreen-stockseq` | `4b55f613dcc283c837f78473b01b7ba2ec8785f8cea004843b7c2ec22c7706d1` | A/B only after `diag-touchscreen`; changes GPIO/regulator order; unverified experiment |
+| 1 | `diag-touchscreen-l11` | `8b92efb4558ce83a918e34c97a9e77ba1246bc572cdf7465508e21aacaa8dcb5` | Legacy diagnostic; only l11 floor differs from the booted `3e1f5c94…` reference |
+| 1b | `diag-touchscreen-l11-stockseq` | `e85de5d195b9178fdd6441bae1ef5077c34169c887e2cd78e9caae0f83b6fda5` | A/B only after Stage 1 and separate approval; changes GPIO/regulator order |
+| — | `diag-touchscreen` | `17022eb598575e593ee7ef0a6349690637bcd8fa0ac5045e8355c3d469876d93` | Fixed enhanced diagnostics; outside this runbook pending review (QUP MMIO/runtime PM) |
+| — | `diag-touchscreen-stockseq` | `84b9781060ab6765ee1ded7c3c8850afd506950f723f0c2ac308542498b283ed` | Fixed enhanced diagnostics + stockseq; outside this runbook |
 | 2 | `experimental-dvfs-ro` | `59c89f1ef482e6d4187bc4e28d5616522bc6d5baf0d95a1f1d540130de8ccbbd` | unchanged |
 | 3 | `eink-probe` | `3bbb288927671a7602210a6c94febb1ca3fde75aa55acd89c26cfa412c9f1887` | unchanged (bus only) |
 | 4 | `experimental-touchscreen` | `dc61187f930d2cf34b3b4d4975d9e2f578e6f8c3242a032bd1fb9216a8e71b3a` | l11 1.80 V; ENXIO not fixed |
@@ -41,27 +43,22 @@ hang or no NCM within the M2 window; unexplained reboot; any thermal zone > 70 �
 
 **Hardware regression required (storage).** The hardware-verified `integrated` image is `2059c73d…bf40f`. Branch `integration/final-consolidation` builds a different `integrated` (`7a4893e4…`) because patch 0004 now blocks CMD44 unconditionally and applies the CMD6 allowlist also to data-phase CMD6. It passed the QEMU adversary and the offline gate, but until it boots on the reader (RO guard `LOCKED`, `mmcblk1 (ro)`, HS400 ES, no `ro_guard blocked` for normal reads, 30-min soak, eMMC bytes unchanged) it must **not** be called hardware-verified. Run it as its own stage after the touchscreen stages; fall back to `2059c73d…` on any difference.
 
+**Unsafe to boot / superseded:** `eac02140…`, `90f0f832…`, `4b55f613…` and any other image built with the pre-fix enhanced diagnostic. `eac02140…` has no verified boot evidence. See [the image inventory](docs/integration/INTEGRATION_MANIFEST.md#audit-freeze).
+
 Notes for this consolidation: pm660_l11 floor is 1.80 V in every TOUCH/EINK profile (the `experimental-touchscreen`/`experimental-eink` images therefore differ from earlier builds). `CONFIG_SUSPEND` is off everywhere. The touchscreen hardware is currently assigned to a separate QA agent; do not start Stage 1 without coordinating.
 
 ## Order
-Stages 1-3 are low risk. Stages 4+ each need an explicit go from the operator after reading the previous result.
+Approve each stage separately after reviewing the previous result. A RAM-only experimental image can still affect hardware.
 
 ### Stage 0 — host and device preflight (no boot)
-1. `git -C kernel-overnight status` clean; `python3 tools/kbuild/kbuild.py verify <profile>` for each image to be booted; `sha256sum` against the table.
+1. Clean `kernel-final` worktree; `python3 tools/kbuild/kbuild.py verify <profile>` for each image to be booted; `sha256sum` against the table.
 2. ADB: `Kon_Tiki2`, `1`, `13752`; battery > 40 %; device on stable USB.
 3. Strict fastboot check as in the QA procedure; `fastboot getvar` only, never `flash`/`erase`/`oem`.
 
-### Stage 1 — `diag-touchscreen` (FT5436 ENXIO, highest value)
-Why first: it is the only failing subsystem and the diagnostic is read-only.
-* Boot `diag-touchscreen`; upload rootfs; `touch /run/rootfs.ready`.
-* Collect: `dmesg | grep -i 'ft5436\|edt\|i2c_qup\|ts_v'`, `/proc/interrupts` (i2c_qup IRQ count), `regulator_summary` (`ts_vcc`, `ts_vdd`, `l3`, `l11`).
-* Expected from the diag (patch 0020): timestamped lines `ft5436-diag <stage> t=…us rst66= irq67= sw61= sw62= | ts_vcc … | l3 … l11 …` at stages `pre-iovcc, post-iovcc, post-vcc, reset-acquired, rst-pre, rst-low, rst-high, rst-high+200, read-fail, final-fail` and `ft5436-diag qup after-nack cfg/state/io/oper/err/erren/clk/i2cstat`.
-* Decision table (record, do not act on the device):
-  * sw61/sw62 raw ≠ 1 or l3/l11 not enabled during probe ⇒ H1 (power not applied).
-  * rails and switches fine, reads still −6 ⇒ H2 (power-up with reset asserted) or H4; next offline step: stock-like power-up order patch.
-  * any read returns 0 / garbage / success ⇒ chip alive: report register values; do not continue touch input yet.
-* Abort: any hang in I2C (QUP register reads are done only after a runtime-PM resume; a hang there is a defect to report), thermal limit, unexpected regulator state.
-* Return to Android.
+### Stage 1 — `diag-touchscreen-l11` (FT5436 ENXIO)
+* Compare boot, NCM and probe outcome with `3e1f5c94…`. Collect FT5436/EDT/I2C logs, IRQ counts and regulator summary; the legacy diagnostic logs reset timings and retries 0xA3 on identify failure. It does not read QUP MMIO or emit the enhanced `pre-iovcc` snapshots.
+* Record ACK/NACK, reset and rail framework state; a regulator setpoint is not a voltage measurement. If USB/NCM stalls, abort; do not retry blindly.
+* Return to Android. Only if Stage 1 is stable and NACK persists, review the result and request separate approval for `diag-touchscreen-l11-stockseq` as the one sequencing variable (Stage 1b).
 
 ### Stage 2 — `experimental-dvfs-ro` (read-only OSM/CPRh/PLL)
 * Boot; run `tools/boot/dvfs-diag.sh` on device (or read `/sys/kernel/debug/kontiki2-dvfs/` in order efuse → osm-pwrcl → osm-perfcl → pll-* → cprh-*).

@@ -1,6 +1,7 @@
 # Branch status (final consolidation)
 
 Written on `integration/final-consolidation`. No branch or worktree was deleted, rebased or pushed.
+Freeze point: local tag `final-consolidation-audit-freeze`; no more changes pending architectural audit and Release Engineer history cleanup.
 "Integrated" means the content is in this branch (ported as renumbered patches / final-state files, not as git ancestry; hence `git branch --merged` does not show them).
 
 | Branch (head) | Class | What is in this branch | What is not |
@@ -19,10 +20,10 @@ Written on `integration/final-consolidation`. No branch or worktree was deleted,
 | `eink-audit` (6b938d1) | integrated | fail-closed HV, post_disable, PMIC pins, l1 floor, WBF/SEPDC (patches 0015-0017) | |
 | `dvfs-bringup` (2ef8fd8) | partially integrated | read-only OSM/CPRh diagnostic (0018, `experimental-dvfs-ro`) | active scaling BLOCKED |
 | `qa/ft5436-enxio` (b521173) | integrated | chip-id (0019), diag (0020), i2c4 pinctrl, `diag-touchscreen`, analysis docs | |
-| `ts-audit` (b8ee16d) | integrated | l11 floor 1.80 V, diag v2, stockseq 0021 + `diag-touchscreen-stockseq`, investigation doc | stockseq is an unverified experiment |
+| `ts-audit` (a786c59, after b8ee16d) | integrated | l11 floor 1.80 V; enhanced NULL-client fix (0020), matching stockseq (0021), isolated legacy l11 and legacy stockseq experiments (0022/0023), regression tests and audit docs | ENXIO remains unknown; new images are offline-only |
 | `kernel-suspend-research` (2889a72) | integrated | `CONFIG_SUSPEND`/`HIBERNATION` forbidden, wireless suspend off, `suspend-diag.sh`, `docs/suspend/` | any suspend implementation (research-only) |
-| `kernel-qa-framework` (9a7ca5b) | partially integrated | `tools/qa` + fixtures + tests, profile overlay extended, 2 bugs fixed here | later commits of `qa/framework-audit` (below) |
-| `qa/framework-audit` (2a3ea0f) | **not integrated (action needed)** | | 2 commits after 9a7ca5b: false-pass/bypass fixes, first-use runbook. Conflicts with the qa fixes made here (`qa_checks.py` rename, `profile_info`); integrate before using `tools/qa` against hardware |
+| `kernel-qa-framework` (9a7ca5b) | integrated | `tools/qa`, fixtures, tests and profile overlay | |
+| `qa/framework-audit` (2a3ea0f) | integrated | false-pass/bypass fixes, tests and first-use runbook; kept `qa_checks.py` rename, fail-closed profile resolution and policy parsing; real serial supplied locally | no real transport run |
 | `kernel-storage-audit` (2b0ff2f) | integrated | `aa97863` guard fix (0004), extended QEMU adversary, audit docs | |
 | `kernel-integration-next` (6343e1f), `kernel-integration-eink` (4b5d590), `integration/overnight-all` (91ad338) | superseded | ancestors of this branch | keep for history |
 | `main`, `origin/*` | untouched | | |

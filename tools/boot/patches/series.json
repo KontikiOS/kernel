@@ -192,7 +192,7 @@
    "groups": [
     "touchscreen-diag"
    ],
-   "source": "kernel-ts-qa qa/ft5436-enxio@f51360f (read-only diagnostic, opt-in by DT property kontiki,ft5436-diag); renumbered from 0016; updated by ts-audit@b8ee16d (QUP hw/gen/clock reads)",
+   "source": "qa/ft5436-enxio@f51360f; renumbered from 0016; ts-audit@b8ee16d adds QUP hw/gen/clock reads; ts-audit@a786c59 fixes pre-iovcc NULL client",
    "evidence": "OFFLINE"
   },
   {
@@ -201,7 +201,7 @@
    "groups": [
     "touchscreen-stockseq"
    ],
-   "source": "kernel-touchscreen-audit ts-audit@b8ee16d (renumbered from 0017; experimental profile only)",
+   "source": "ts-audit@b8ee16d updated by a786c59 for the enhanced-diagnostic fix (renumbered from 0017; experimental profile only)",
    "evidence": "OFFLINE"
   },
   {
@@ -210,8 +210,8 @@
    "groups": [
     "touchscreen-diag-legacy"
    ],
-   "source": "ab98bf1 (last booted diag-touchscreen 3e1f5c94; reset-timing diagnostic restored verbatim for the l11-only experiment)",
-   "evidence": "VERIFIED_DEVICE (profile booted as 3e1f5c94)"
+   "source": "ts-audit@a786c59 (renumbered from 0018): verbatim ab98bf1 legacy diagnostic from 3e1f5c94",
+   "evidence": "VERIFIED_OFFLINE (3e1f5c94 was booted, not the new l11-only image)"
   },
   {
    "file": "0023-touchscreen-ft5436-stockseq-legacy.patch",
@@ -219,7 +219,7 @@
    "groups": [
     "touchscreen-stockseq-legacy"
    ],
-   "source": "controlled stockseq experiment on the legacy diag baseline only",
+   "source": "ts-audit@a786c59 (renumbered from 0019): controlled stockseq experiment on the legacy diag baseline only",
    "evidence": "OFFLINE"
   }
  ]

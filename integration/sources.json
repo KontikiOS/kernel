@@ -199,21 +199,23 @@
   {
    "component": "ts-audit",
    "branch": "ts-audit",
-   "head": "b8ee16d",
-   "expected_head": "b8ee16d",
+   "head": "a786c59",
+   "expected_head": "a786c59",
    "base": "kernel-integration-next@6343e1f",
    "delivers": [
     "l11 floor 1.80 V",
-    "patch 0020 updated (diag v2)",
+    "patch 0020 updated (enhanced diagnostic; client initialized before pre-iovcc)",
     "patch 0021 stockseq (renumbered from 0017)",
+    "patches 0022 and 0023 (from 0018 and 0019): legacy diag l11-only and l11+stockseq profiles",
+    "client initialization order regression test and FT5436_DIAG_REGRESSION.md",
     "FT5436_INDEPENDENT_INVESTIGATION.md"
    ],
    "not_delivered": [
     "any proven fix for the ENXIO"
    ],
-   "evidence": "OFFLINE",
+   "evidence": "VERIFIED_OFFLINE (18 rebuilt profiles; no candidate booted)",
    "merge_commit": null,
-   "integration": "final-state files in kernel-final"
+   "integration": "final-state files in kernel-final; b8ee16d followed by a786c59a0c9fda66c2868ca9be3c2eb203f42b8d, ported at 6673bdc"
   },
   {
    "component": "suspend-research",
@@ -243,12 +245,25 @@
    "delivers": [
     "tools/qa orchestrator, fixtures, tests"
    ],
-   "not_delivered": [
-    "qa/framework-audit@2a3ea0f (false-pass/bypass fixes, first-use runbook)"
-   ],
+   "not_delivered": [],
    "evidence": "OFFLINE (mock transports only)",
    "merge_commit": null,
    "integration": "applied in kernel-final; checks.py renamed qa_checks.py; profile_info and policy parsing fixed; overlay extended"
+  },
+  {
+   "component": "qa-framework-audit",
+   "branch": "qa/framework-audit",
+   "head": "2a3ea0f",
+   "expected_head": "2a3ea0f",
+   "base": "kernel-qa-framework@9a7ca5b",
+   "delivers": [
+    "5fa85fc: false-pass and bypass fixes with offline regression coverage",
+    "2a3ea0f: safety audit report and first-use runbook"
+   ],
+   "not_delivered": [],
+   "evidence": "VERIFIED_OFFLINE (mocks and subprocess argv capture only)",
+   "merge_commit": null,
+   "integration": "2a3ea0f6b88179275d2d1ae98d405056f22d85be ported at 6673bdc; retained qa_checks.py rename and profile overlay; operator/local serial and synthetic fixtures at faa3685"
   },
   {
    "component": "storage-audit",

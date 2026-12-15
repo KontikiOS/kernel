@@ -5,6 +5,10 @@ hardware boot was made for this investigation. The cause of the boot stall is a
 verified source defect in the diagnostic patch; hardware causality is not
 proved without a serial/panic trace.
 
+On `integration/final-consolidation`, the source audit's 0016–0019 are
+0020–0023. See the [freeze manifest](INTEGRATION_MANIFEST.md#audit-freeze)
+for rebuilt digests and historical images marked **superseded / unsafe to boot**.
+
 ## 1. What images are being compared
 
 Hashes, manifests and boot-image contents were extracted from the files on

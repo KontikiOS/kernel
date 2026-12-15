@@ -76,8 +76,8 @@ python3 tools/qa/qa.py plan --profile integrated \
 # dry-run (default): validate + show what would run
 python3 tools/qa/qa.py run --plan qa-plan-integrated.json
 
-# offline replay of a saved scenario (mock transport)
-python3 tools/qa/qa.py run --plan qa-plan-integrated.json --mock tools/qa/fixtures/integrated-pass
+# offline replay: generate a separate plan with --expected-serial QA-TEST-0001
+python3 tools/qa/qa.py run --plan qa-plan-mock.json --mock tools/qa/fixtures/integrated-pass
 
 # real supervised RAM-only run (operator authorization required)
 python3 tools/qa/qa.py run --plan qa-plan-integrated.json --real \
@@ -96,6 +96,10 @@ python3 tools/qa/qa.py compare qa-evidence/runs/<old>/report.json qa-evidence/ru
 # never escalates safety: every run re-validates its own plan + authorization.
 python3 tools/qa/qa.py campaign campaign.json --mock <fixture-root>
 ```
+
+The real serial comes from `--expected-serial`, `KONTIKI_QA_SERIAL`, or the
+ignored `tools/qa/local.json` (`expected_serial`). There is no default real
+serial. Do not commit generated plans containing it.
 
 Exit codes: `0` PASS (or valid dry-run), `1` FAIL, `2` refused/usage,
 `3` BLOCKED, `4` WAITING_FOR_USER, `130` aborted.

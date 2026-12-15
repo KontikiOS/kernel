@@ -992,13 +992,22 @@ def _local_serial(cli):
     if os.environ.get("KONTIKI_QA_SERIAL"):
         return os.environ["KONTIKI_QA_SERIAL"]
     f = HERE / "local.json"
-    return json.loads(f.read_text()).get("expected_serial") if f.exists() else None
+    try:
+        local = json.loads(f.read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        raise RefusedError("cannot read QA local.json as JSON") from None
+    if not isinstance(local, dict):
+        raise RefusedError("QA local.json must contain a JSON object")
+    return local.get("expected_serial")
+
+
 def cmd_plan(args):
-    args.expected_serial = _local_serial(args.expected_serial)
     info = profile_info(args.profile)
     plan = {"profile": args.profile, "image": args.image,
             "expected_sha256": args.expected_sha256 or None,
-            "expected_serial": args.expected_serial,
+            "expected_serial": _local_serial(args.expected_serial),
             "kernel_config": args.kernel_config, "build_manifest": args.build_manifest,
             "steps": default_steps(args.profile, info["features"])}
     validate_plan(plan)
