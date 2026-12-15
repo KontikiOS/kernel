@@ -1,5 +1,11 @@
 # M5 Stage 2 — Snapdragon 636 CPUFreq / OSM / CPRh
 
+> **Historical only — Stage D and its unblock criteria are superseded.**
+> Do not run `dvfs-diag.sh` for hardware admission. The diagnostic lacks
+> NVMEM consumer references, and a matching LUT does not establish ownership.
+> See the [safety analysis](../../DVFS_SAFETY_ANALYSIS.md) and
+> [replacement validation plan](../../DVFS_HARDWARE_VALIDATION_PLAN.md).
+
 Research and read-only diagnostic preparation for CPU frequency scaling on the
 **ONYX BOOX Kon-Tiki 2 (SDM636)** under Linux 6.12. This stage performed **no
 physical-device work**: no device was booted, no voltage or frequency was
