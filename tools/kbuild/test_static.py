@@ -2,6 +2,7 @@
 # Copyright (c) 2026 KontikiOS contributors
 """Toolchain-free integration tests: profiles, config policy, patch series, DTS fragment lint."""
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -295,10 +296,14 @@ class TestDtsFragments(unittest.TestCase):
 
 class TestBootImageCheck(unittest.TestCase):
     def _img(self, cmdline):
-        h = bytearray(4096)
+        page = 4096
+        payload = b'\x1f\x8b' + b'\0' * 30
+        h = bytearray(page)
         h[:8] = b'ANDROID!'
+        struct.pack_into('<9I', h, 8, len(payload), 0x10008000, 0, 0, 0, 0, 0, page, 0)
         h[64:64 + len(cmdline)] = cmdline.encode()
-        return bytes(h)
+        padded = payload + b'\0' * (-len(payload) % page)
+        return bytes(h) + padded
 
     def test_cmdline_must_match_plan(self):
         sys.path.insert(0, str(profiles.BOOT))

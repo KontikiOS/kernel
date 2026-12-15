@@ -2,6 +2,8 @@
 # Copyright (c) 2026 KontikiOS contributors
 """Profile model: integration/profiles.json -> a fully resolved build plan."""
 import json
+import os
+import tempfile
 from pathlib import Path
 
 import dtsfrag
@@ -160,23 +162,25 @@ class Plan:
     def lint_dts(self, tmpdir):
         name, text, explicit = self.dts_source()
         if explicit:
-            return []
-        p = Path(tmpdir) / name
-        p.write_text(text)
-        # includes resolve relative to the file: mirror them next to it
-        link = Path(tmpdir) / 'dts-includes'
+            if not Path(explicit).is_file():
+                return [f'missing explicit DTS {explicit}']
+            return dtsfrag.find_collisions(explicit)
         errs = []
         for frag in self.dt_fragments:
             if not (DTS_DIR / f'{frag}.dtsi').is_file():
                 errs.append(f'missing fragment {frag}.dtsi')
         if errs:
             return errs
-        probe = DTS_DIR / f'.lint-{self.name}.dts'
-        probe.write_text(text)
-        try:
+        base = Path(tmpdir)
+        base.mkdir(parents=True, exist_ok=True)
+        # Private directory with include symlinks: never write into tools/.
+        with tempfile.TemporaryDirectory(prefix=f'lint-{self.name}-', dir=base) as td:
+            td = Path(td)
+            for f in sorted(DTS_DIR.glob('*.dtsi')):
+                os.symlink(f.resolve(), td / f.name)
+            probe = td / name
+            probe.write_text(text)
             return dtsfrag.find_collisions(probe)
-        finally:
-            probe.unlink()
 
     # -- checks -----------------------------------------------------------
     @property

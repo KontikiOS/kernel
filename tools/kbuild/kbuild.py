@@ -14,10 +14,12 @@
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +29,9 @@ import checks  # noqa: E402
 import dtinspect as dt  # noqa: E402
 import inputs  # noqa: E402
 import profiles  # noqa: E402
+
+sys.path.insert(0, str(profiles.BOOT))
+import build_mainline_boot as bmb  # noqa: E402
 
 
 def cmd_profiles(a):
@@ -76,15 +81,74 @@ def cmd_verify(a):
     doc = profiles.load()
     plan = profiles.get(a.profile, doc)
     work = B.BUILD_ROOT / a.profile
-    inp = inputs.Inputs(need=('toolchain',))
     out = work / 'out'
-    errs = checks.config_checks(plan, (out / '.config').read_text(), doc, plan.resolve_config()[0])
-    errs += checks.dtb_checks(plan, out / 'scripts/dtc/dtc', out / 'board.dtb', doc)
-    errs += checks.vmlinux_symbols(inp.toolchain, out / 'vmlinux', plan)
-    for line in (work / 'SHA256SUMS').read_text().splitlines():
-        h, p = line.split('  ', 1)
-        if inputs.sha256(work / p) != h:
-            errs.append(f'{p}: sha256 changed since the build')
+    errs = []
+    if not work.is_dir():
+        print(f'FAIL build directory missing: {work}')
+        return 1
+    try:
+        manifest = json.loads((work / 'manifest.json').read_text())
+    except (OSError, ValueError) as e:
+        manifest = None
+        errs.append(f'manifest.json unreadable: {e}')
+    if manifest is not None:
+        if manifest.get('schema') != 1:
+            errs.append(f'manifest schema {manifest.get("schema")!r} != 1')
+        prof = manifest.get('profile') or {}
+        if prof.get('profile') != a.profile:
+            errs.append(f'manifest profile {prof.get("profile")!r} != {a.profile!r}')
+        if sorted(prof.get('features') or []) != sorted(plan.features):
+            errs.append('manifest profile features differ from current profile plan')
+        outputs = manifest.get('outputs') or {}
+        for rel, h in outputs.items():
+            p = work / rel
+            if not p.is_file():
+                errs.append(f'manifest output missing: {rel}')
+            elif inputs.sha256(p) != h:
+                errs.append(f'{rel}: sha256 differs from manifest')
+        required = ['out/.config', 'out/fragment', 'out/Image', 'out/Image.gz', 'out/board.dtb',
+                    'out/board.preprocessed.dts', 'out/initramfs.cpio.xz', 'boot/Image.gz-dtb',
+                    f'boot/kontiki2-{a.profile}.img']
+        for rel in required:
+            if rel not in outputs:
+                errs.append(f'manifest lacks required output {rel}')
+    try:
+        sums = {}
+        for line in (work / 'SHA256SUMS').read_text().splitlines():
+            h, p = line.split('  ', 1)
+            sums[p] = h
+            if not (work / p).is_file():
+                errs.append(f'{p}: listed in SHA256SUMS but missing')
+            elif inputs.sha256(work / p) != h:
+                errs.append(f'{p}: sha256 changed since the build')
+        if manifest is not None and sums != (manifest.get('outputs') or {}):
+            errs.append('SHA256SUMS disagrees with manifest outputs')
+    except (OSError, ValueError) as e:
+        errs.append(f'SHA256SUMS unreadable: {e}')
+    try:
+        inp = inputs.Inputs(need=('toolchain',))
+        values, _conflicts = plan.resolve_config()
+        wanted = dict(values)
+        wanted['CONFIG_RD_XZ'] = 'y'
+        dotconfig = (out / '.config').read_text()
+        errs += checks.config_checks(plan, dotconfig, doc, wanted)
+        dtc = out / 'scripts/dtc/dtc'
+        dtb = out / 'board.dtb'
+        errs += checks.dtb_checks(plan, dtc, dtb, doc)
+        errs += checks.cross_checks(plan, dotconfig, dt.parse(dt.decompile(dtc, dtb)))
+        errs += checks.vmlinux_symbols(inp.toolchain, out / 'vmlinux', plan)
+        if (out / 'usr/initramfs_inc_data').read_bytes() != (out / 'initramfs.cpio.xz').read_bytes():
+            errs.append('embedded initramfs differs from pinned archive')
+        image_gz = (out / 'Image.gz').read_bytes()
+        dtb_bytes = dtb.read_bytes()
+        payload = bmb.build_image_gz_dtb(image_gz, dtb_bytes)
+        if (work / 'boot' / 'Image.gz-dtb').read_bytes() != payload:
+            errs.append('boot/Image.gz-dtb differs from Image.gz + board.dtb')
+        img_path = work / 'boot' / f'kontiki2-{a.profile}.img'
+        errs += checks.boot_image(img_path.read_bytes(), plan,
+                                  bmb.MAINLINE_CMDLINE.decode(), payload=payload)
+    except Exception as e:
+        errs.append(f'verify checks failed: {type(e).__name__}: {e}')
     for e in errs:
         print('FAIL', e)
     print('verify ' + ('FAILED' if errs else 'passed'))
@@ -118,6 +182,27 @@ def cmd_release(a):
     return cmd_build(a)
 
 
+def _run_profile(cmd, timeout):
+    """Run one profile build in its own process group; kill the whole group on timeout."""
+    proc = subprocess.Popen(cmd, start_new_session=True)
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+        return 124
+
+
 def cmd_campaign(a):
     """One gate for the whole campaign, then each profile as its own slot-holding task."""
     import datetime
@@ -126,18 +211,17 @@ def cmd_campaign(a):
         return 1
     timeout = int(os.environ.get('KONTIKI_PROFILE_TIMEOUT_SEC', '1800'))
     results, t_all = [], time.time()
+    timed_out = False
     for i, name in enumerate(a.profiles, 1):
         print(f'[{i}/{len(a.profiles)}] {name} ...', flush=True)
         t0 = time.time()
         cmd = [sys.executable, str(Path(__file__).resolve()), 'build', name, '--force']
         if a.jobs:
             cmd += ['-j', str(a.jobs)]
-        try:
-            r = subprocess.run(cmd, timeout=timeout)
-            rc = r.returncode
-        except subprocess.TimeoutExpired:
-            rc = 124
-            print(f'  TIMEOUT after {timeout}s')
+        rc = _run_profile(cmd, timeout)
+        if rc == 124:
+            timed_out = True
+            print(f'  TIMEOUT after {timeout}s (process group terminated)')
         entry = {'profile': name, 'rc': rc, 'seconds': round(time.time() - t0, 1)}
         man = B.BUILD_ROOT / name / 'manifest.json'
         if rc == 0 and man.is_file():
@@ -146,12 +230,17 @@ def cmd_campaign(a):
             entry['cache'] = m.get('cache', {})
         results.append(entry)
         print(f'  rc={rc} {entry["seconds"]}s', flush=True)
-    stamp = datetime.datetime.now().strftime('%Y%m%dT%H%M%S')
+        if timed_out:
+            break  # stopped after reaping the timed-out process group
+    stamp = datetime.datetime.now().strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:6]
     out = B.BUILD_ROOT / f'campaign-{stamp}.json'
-    out.write_text(json.dumps({'started': stamp, 'total_seconds': round(time.time() - t_all, 1),
+    B.BUILD_ROOT.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + '.tmp')
+    tmp.write_text(json.dumps({'started': stamp, 'total_seconds': round(time.time() - t_all, 1),
                                'results': results}, indent=1) + '\n')
+    os.replace(tmp, out)
     print(f'campaign manifest: {out}')
-    return 0 if all(r['rc'] == 0 for r in results) else 1
+    return 0 if all(r['rc'] == 0 for r in results) and not timed_out else 1
 
 
 def cmd_cache(a):

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 KontikiOS contributors
 """Locate and verify every pinned external input; never trusts a path without its SHA-256."""
+import functools
 import hashlib
 import json
 import os
@@ -50,6 +51,42 @@ def find(name, spec):
     raise InputError(f'pinned input {name!r} not found:\n  ' + '\n  '.join(tried))
 
 
+_MAKE_ENV_ALLOW = (
+    'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LD_LIBRARY_PATH', 'LANG', 'LC_ALL',
+    'LC_CTYPE', 'TZ', 'SOURCE_DATE_EPOCH', 'KBUILD_BUILD_TIMESTAMP',
+    'KBUILD_BUILD_USER', 'KBUILD_BUILD_HOST', 'KBUILD_BUILD_VERSION',
+    'CCACHE_DIR', 'CCACHE_MAXSIZE', 'CCACHE_SLOPPINESS', 'CCACHE_DISABLE',
+    'KCFLAGS', 'KBUILD_CFLAGS', 'KBUILD_AFLAGS', 'KBUILD_LDFLAGS', 'LDFLAGS',
+    'CFLAGS', 'HOSTCFLAGS', 'HOSTLDFLAGS', 'CROSS_COMPILE', 'LLVM', 'CC', 'LD',
+    'AR', 'NM', 'OBJCOPY', 'OBJDUMP', 'STRIP', 'READELF', 'HOSTCC', 'HOSTCXX',
+)
+
+
+def _make_env(env):
+    """Sanitized environment for make: no arbitrary inherited variables."""
+    return {k: env[k] for k in _MAKE_ENV_ALLOW if k in env}
+
+
+@functools.lru_cache(maxsize=None)
+def _host_tool_version(tool):
+    path = shutil.which(tool)
+    if not path:
+        return None
+    try:
+        r = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=5)
+        lines = (r.stdout or r.stderr).strip().splitlines()
+        return lines[0].strip() if lines else f'sha256:{sha256(path)}'
+    except (OSError, subprocess.SubprocessError):
+        try:
+            return f'sha256:{sha256(path)}'
+        except OSError:
+            return None
+
+
+def host_tool_versions(pins):
+    return {t: _host_tool_version(t) for t in pins.get('host_tools', [])}
+
+
 class Toolchain:
     """Pinned LLVM bundle (clang/lld/bc) with the environment needed to run it."""
 
@@ -92,7 +129,14 @@ class Toolchain:
                 sorted((self.root / 'lib').glob('libLLVM*.so*')):
             if lib.is_file():
                 self.bin_hashes[f'lib/{lib.name}'] = sha256(lib)
+        clang_res = self.root / 'lib' / 'clang'
+        if clang_res.is_dir():
+            for p in sorted(clang_res.rglob('*')):
+                if p.is_file() and not p.is_symlink():
+                    self.bin_hashes[f'lib/clang/{p.relative_to(clang_res)}'] = sha256(p)
+        self.host_tool_versions = host_tool_versions(pins)
         self.ccache = _ccache_env(self.env)
+        self.make_env = _make_env(self.env)
 
     def run(self, args, **kw):
         return subprocess.run([str(a) for a in args], env=self.env, **kw)
