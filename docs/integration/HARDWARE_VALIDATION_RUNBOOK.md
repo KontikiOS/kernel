@@ -81,9 +81,10 @@ Return to stock Android per M2, confirm `Kon_Tiki2 / 1 / 13752`, then record the
 Each `experimental-*` profile is run the same way on its own, **without eMMC**, and only after
 `integrated` has passed. Per-feature expectations:
 
-* `experimental-touchscreen`: `dmesg | grep ft5436` shows the staged probe (`chip id try`, `identified ... GENERIC_FT`)
-  or the first failing stage with its `-errno`; `ts_vcc`/`ts_vdd` only appear in `regulator_summary` once the driver binds.
-  Axis orientation is unknown: record, do not "fix" in DT during the run.
+* `experimental-touchscreen`: expect ID `0x5422`, the `ft5436 (5422)` input
+  device, and evdev taps, swipes, simultaneous contacts and releases. Record
+  the four corners; see [FT5436 evidence](FT5436_RESOLUTION.md#orientation) for
+  the expected raw axes with USB-C down. Do not change axis flags during the run.
 * `experimental-battery`: `power_supply` shows the fuel gauge and RRADC; no `smb2` node, no writes
   (`battery-diag.sh` is read-only). Do not plug charging experiments into this run.
 * `experimental-wireless`: needs modem firmware in the rootfs; watch `pm660_l6`/`s5` in `regulator_summary`.

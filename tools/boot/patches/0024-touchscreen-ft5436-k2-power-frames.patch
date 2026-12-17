@@ -1,0 +1,210 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] Input: edt-ft5x06 - use the verified Kon-Tiki 2 power and frame handling
+
+Carry the FT5436 driver and binding used by run27 (696cf1668058) onto
+the main branch chip-ID patch, without changing the historical diagnostics.
+Enable the shared 3.3 V board rail before reset, require a successful
+reset pulse, and retire omitted contacts in complete FT5436 frames.
+---
+--- a/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/edt-ft5x06.yaml
+@@ -63,6 +63,9 @@
+   vcc-supply: true
+   iovcc-supply: true
+
++  vddio-supply:
++    description: Optional FT5436 board I/O rail, enabled before reset and controller power.
++
+   gain:
+     description: Allows setting the sensitivity in the range from 0 to 31.
+                  Note that lower values indicate higher sensitivity.
+--- a/drivers/input/touchscreen/edt-ft5x06.c
++++ b/drivers/input/touchscreen/edt-ft5x06.c
+@@ -302,6 +302,7 @@
+ {
+ 	struct edt_ft5x06_ts_data *tsdata = dev_id;
+ 	struct device *dev = &tsdata->client->dev;
++	bool full_frame = tsdata->input->mt->flags & INPUT_MT_DROP_UNUSED;
+ 	u8 rdbuf[63];
+ 	int i, type, x, y, id;
+ 	int error;
+@@ -315,9 +316,20 @@
+ 		goto out;
+ 	}
+
++	if (full_frame) {
++		unsigned int contacts = rdbuf[2] & 0x0f;
++
++		if (contacts > tsdata->max_support_points)
++			goto out;
++		if (!contacts)
++			goto sync;
++	}
++
+ 	for (i = 0; i < tsdata->max_support_points; i++) {
+ 		u8 *buf = &rdbuf[i * tsdata->point_len + tsdata->tdata_offset];
+
++		if (full_frame && (buf[2] >> 4) >= tsdata->max_support_points)
++			break;
+ 		type = buf[0] >> 6;
+ 		/* ignore Reserved events */
+ 		if (type == TOUCH_EVENT_RESERVED)
+@@ -342,7 +354,11 @@
+ 					       x, y, true);
+ 	}
+
+-	input_mt_report_pointer_emulation(tsdata->input, true);
++sync:
++	if (full_frame)
++		input_mt_sync_frame(tsdata->input);
++	else
++		input_mt_report_pointer_emulation(tsdata->input, true);
+ 	input_sync(tsdata->input);
+
+ out:
+@@ -856,21 +872,15 @@
+ #endif /* CONFIG_DEBUGFS */
+
+ /*
+- * Kon-Tiki 2 FT5436 (stock focaltech,chip_type = 0x54360402). The stock
+- * fts_ts driver never reads register 0xBB: after onyx_tp_power() enables
+- * both rails and fts_reset_proc(200) pulses reset (raw 0 for 1 ms, raw 1,
+- * then a 200 ms sleep), fts_wait_tp_to_valid() polls registers 0xA3/0xA4
+- * (5 tries, 200 ms apart) until both read back non-zero and match a
+- * fts_get_chip_types() entry. On a match the GPIO-line polarity bits
+- * (bits 11/10 of that entry's flags word) select whether the chip is in
+- * FT-HID mode; only then does fts_hid2std() write {0xEB,0xA5,0x09} to
+- * register 0x00, sleep 10 ms and read register 0x00 (3 bytes). Probe then
+- * writes {0x55,0xAA} ("enter standard mode") to register 0x00, sleeps
+- * 12 ms, and reads 2 bytes from register 0x90, which must be non-zero.
+- * No firmware flashing, no calibration writes. The reset pulse and the
+- * 0xA3/0xA4 wait are done here because the upstream probe resets the
+- * (unpowered) pin first and reads 0xBB immediately, which the FT5436
+- * firmware NAKs. All other controllers keep the upstream identify path.
++ * Kon-Tiki 2 FT5436 (stock focaltech,chip_type = 0x54360402).
++ * After both rails are enabled, fts_reset_proc(200) pulses reset and
++ * fts_wait_tp_to_valid() polls 0xA3/0x9F for a known ID pair.
++ * The normal firmware path reads 0xA6, not the boot ID at 0x90.
++ * Stock tests bit 11 of chip_type before reset, not the ID table;
++ * this board does not request HID conversion.
++ *
++ * Do not attempt identification unless the reset pulse succeeded.
++ * All other controllers keep the upstream identify path.
+  */
+ #define FT5436_REG_CHIP_ID_LO		0xA3
+ #define FT5436_REG_CHIP_ID_HI		0x9F
+@@ -881,13 +891,19 @@
+
+ static int edt_ft5436_reset(struct edt_ft5x06_ts_data *tsdata)
+ {
++	int error;
++
+ 	if (!tsdata->reset_gpio)
+-		return 0;
++		return -ENODEV;
+
+-	/* fts_reset_proc(): raw 0, 1 ms, raw 1, then msleep(200) by caller. */
+-	gpiod_direction_output_raw(tsdata->reset_gpio, 0);
++	/* fts_reset_proc(200): raw low for 1 ms, then high for 200 ms. */
++	error = gpiod_direction_output_raw(tsdata->reset_gpio, 0);
++	if (error)
++		return error;
+ 	msleep(1);
+-	gpiod_direction_output_raw(tsdata->reset_gpio, 1);
++	error = gpiod_direction_output_raw(tsdata->reset_gpio, 1);
++	if (error)
++		return error;
+ 	msleep(FT5436_PROBE_DELAY_MS);
+ 	return 0;
+ }
+@@ -956,7 +972,7 @@
+ 		return error;
+ 	dev_info(dev, "ft5436: reset pulse done\n");
+
+-	/* Step 2 (fts_wait_tp_to_valid): poll 0xA3/0xA4, 5 x 200 ms. */
++	/* Step 2 (fts_wait_tp_to_valid): poll 0xA3/0x9F, 5 x 200 ms. */
+ 	for (tries = 0; tries < FT5436_PROBE_TRIES; tries++) {
+ 		unsigned int v_lo, v_hi;
+
+@@ -1309,6 +1325,11 @@
+ 	regulator_disable(data->iovcc);
+ }
+
++static void edt_ft5436_assert_reset(void *gpio)
++{
++	gpiod_set_value_cansleep(gpio, 1);
++}
++
+ static int edt_ft5x06_ts_probe(struct i2c_client *client)
+ {
+ 	const struct i2c_device_id *id = i2c_client_get_device_id(client);
+@@ -1368,6 +1389,20 @@
+ 		return error;
+ 	}
+
++	if (chip_data->ft5436) {
++		/* Some boards need this rail before driving RESET. */
++		error = devm_regulator_get_enable_optional(&client->dev, "vddio");
++		if (error && error != -ENODEV)
++			return dev_err_probe(&client->dev, error, "failed to enable vddio\n");
++		tsdata->reset_gpio = devm_gpiod_get(&client->dev, "reset",
++						    GPIOD_OUT_HIGH);
++		if (IS_ERR(tsdata->reset_gpio))
++			return dev_err_probe(&client->dev, PTR_ERR(tsdata->reset_gpio),
++					     "failed to assert reset\n");
++		/* Trtp: RESET must be low at least 100 us before power-on. */
++		usleep_range(100, 200);
++	}
++
+ 	error = regulator_enable(tsdata->iovcc);
+ 	if (error < 0) {
+ 		dev_err(&client->dev, "failed to enable iovcc: %d\n", error);
+@@ -1390,13 +1425,18 @@
+ 	if (error)
+ 		return error;
+
+-	tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
+-						     "reset", GPIOD_OUT_HIGH);
+-	if (IS_ERR(tsdata->reset_gpio)) {
+-		error = PTR_ERR(tsdata->reset_gpio);
+-		dev_err(&client->dev,
+-			"Failed to request GPIO reset pin, error %d\n", error);
+-		return error;
++	if (chip_data->ft5436) {
++		error = devm_add_action_or_reset(&client->dev,
++						 edt_ft5436_assert_reset,
++						 tsdata->reset_gpio);
++		if (error)
++			return error;
++	} else {
++		tsdata->reset_gpio = devm_gpiod_get_optional(&client->dev,
++							     "reset", GPIOD_OUT_HIGH);
++		if (IS_ERR(tsdata->reset_gpio))
++			return dev_err_probe(&client->dev, PTR_ERR(tsdata->reset_gpio),
++					     "failed to request reset\n");
+ 	}
+
+ 	tsdata->wake_gpio = devm_gpiod_get_optional(&client->dev,
+@@ -1427,11 +1467,7 @@
+ 		usleep_range(5000, 6000);
+ 	}
+
+-	/*
+-	 * FT5436: the stock driver pulses reset *after* power-up
+-	 * (fts_reset_proc) and then waits for 0xA3/0xA4 inside identify;
+-	 * do not run the upstream pre-identify reset here.
+-	 */
++	/* FT5436 stays in reset until identification (0xa3/0x9f). */
+ 	if (tsdata->reset_gpio && !chip_data->ft5436) {
+ 		usleep_range(5000, 6000);
+ 		gpiod_set_value_cansleep(tsdata->reset_gpio, 0);
+@@ -1522,7 +1558,8 @@
+ 	touchscreen_parse_properties(input, true, &tsdata->prop);
+
+ 	error = input_mt_init_slots(input, tsdata->max_support_points,
+-				    INPUT_MT_DIRECT);
++				    INPUT_MT_DIRECT |
++				    (chip_data->ft5436 ? INPUT_MT_DROP_UNUSED : 0));
+ 	if (error) {
+ 		dev_err(&client->dev, "Unable to init MT slots.\n");
+ 		return error;

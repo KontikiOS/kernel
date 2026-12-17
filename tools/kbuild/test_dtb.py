@@ -174,15 +174,20 @@ class TestProfileDtbs(unittest.TestCase):
 
     def test_eink_with_wireless_and_touch_shares_rails_once(self):
         # Combined-profile guard (no shipped profile combines them): the
-        # shared pm660_l11 (touch+E-Ink) and pm660_s5/l6 (wireless+DSI)
+        # shared TLMM35 / pm660_l11 (touch+E-Ink) and pm660_s5/l6 (wireless+DSI)
         # rails must still be defined exactly once, with the raised floor.
         plan = profiles.Plan('x', {'status': 'EXPERIMENTAL',
-                                   'features': ['eink', 'wireless', 'touchscreen']}, DOC)
+                                   'features': ['eink', 'wireless', 'touchscreen-k2']}, DOC)
         with tempfile.TemporaryDirectory() as t:
             dtb = build_dtb(plan, t)
             root = dt.parse(dt.decompile(self.dtc, dtb))
             for name in ('l11', 's5', 'l6', 'l8'):
                 self.assertEqual(len([n for n in root.walk() if n.name == name]), 1, name)
+            touch, = dt.find(root, 'touchscreen@08')
+            panel, = dt.find(root, 'panel@0')
+            rail, = dt.find(root, 'regulator-epd-vddio')
+            self.assertEqual(touch.props['vddio-supply'], panel.props['vddio-supply'])
+            self.assertIs(dt.phandle_map(root)[dt.cells(touch.props['vddio-supply'])[0][0]], rail)
             s5 = [n for n in root.walk() if n.name == 's5'][0]
             self.assertEqual(s5.props['regulator-min-microvolt'], '<0x144380>')  # 1.328 V
             self.assertEqual(checks.dtb_checks(plan, self.dtc, dtb, DOC), [])
@@ -238,6 +243,19 @@ class TestPortedBringupValues(unittest.TestCase):
             self.assertEqual(reg.props['regulator-name'], f'"{name}"')
             self.assertEqual(reg.props['regulator-min-microvolt'], uv)
         self.assertEqual(dt.cells(ts.props['reset-gpios'])[0][1], 66)
+        vddio = pm[dt.cells(ts.props['vddio-supply'])[0][0]]
+        self.assertEqual(vddio.name, 'regulator-epd-vddio')
+        self.assertEqual(vddio.props['regulator-min-microvolt'], '<0x325aa0>')
+        self.assertEqual(vddio.props['regulator-max-microvolt'], '<0x325aa0>')
+        gpio, line, flags = dt.cells(vddio.props['gpio'])[0]
+        self.assertIs(pm[gpio], dt.tlmm_node(r))
+        self.assertEqual((line, flags), (35, 0))
+        self.assertIn('enable-active-high', vddio.props)
+        self.assertEqual(pm[dt.cells(vddio.props['vin-supply'])[0][0]].name, 'regulator-onyx-vsys')
+        pinctrl = pm[dt.cells(ts.props['pinctrl-0'])[0][0]]
+        irq, = dt.find(pinctrl, 'irq-pins')
+        self.assertEqual(irq.props['pins'], '"gpio67"')
+        self.assertIn('output-disable', irq.props)
 
     def test_battery(self):
         r = self.root['experimental-battery']
@@ -497,6 +515,27 @@ class TestPatchApplication(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn('bool arm64_use_ng_mappings __read_mostly = false;', (Path(t) / f).read_text())
+
+    def test_ft5436_clean_power_and_complete_frames(self):
+        tree = testenv.patched_tree(PLANS['experimental-touchscreen'].patch_groups)
+        src = (tree / 'drivers/input/touchscreen/edt-ft5x06.c').read_text()
+        self.assertRegex(src, r'error = edt_ft5436_reset\(tsdata\);\s+if \(error\)\s+return error;')
+        start = src.index('static void edt_ft5x06_disable_regulators')
+        actions = src[start:src.index('static int edt_ft5x06_ts_probe', start)]
+        start = src.index('tsdata->iovcc = devm_regulator_get')
+        probe = src[start:src.index('tsdata->wake_gpio =', start)]
+        start = src.index('static irqreturn_t edt_ft5x06_ts_isr')
+        isr = src[start:src.index('\n}', start) + 2]
+        tc = testenv.inp().toolchain
+        with tempfile.TemporaryDirectory() as t:
+            for name, substitutions in [('power', {'ACTIONS': actions, 'PROBE': probe}),
+                                        ('frame', {'ISR': isr})]:
+                mock = Path(__file__).with_name(f'ft5436-{name}-test.c').read_text()
+                for marker, snippet in substitutions.items():
+                    mock = mock.replace(f'/* {marker} */', snippet)
+                exe = Path(t) / name
+                tc.run(['clang', '-x', 'c', '-', '-o', exe], input=mock, text=True, check=True)
+                tc.run([exe], check=True)
 
 
 if __name__ == '__main__':

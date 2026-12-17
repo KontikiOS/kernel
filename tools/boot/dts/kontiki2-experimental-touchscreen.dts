@@ -6,6 +6,7 @@
 #include "frag-frontlight.dtsi"
 #include "frag-buttons-led.dtsi"
 #include "frag-touchscreen.dtsi"
+#include "frag-touchscreen-k2.dtsi"
 #include "kontiki2-regulators.dtsi"
 / {
 	model = "ONYX BOOX Kon-Tiki 2 (experimental-touchscreen)";

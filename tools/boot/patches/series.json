@@ -221,6 +221,13 @@
    ],
    "source": "ts-audit@a786c59 (renumbered from 0019): controlled stockseq experiment on the legacy diag baseline only",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0024-touchscreen-ft5436-k2-power-frames.patch",
+   "sha256": "3eb1f3be9f3af6279cd8508395898f2bfd0d995e06f45dd5276721326f599d38",
+   "groups": ["touchscreen-k2"],
+   "source": "fix/ft5436-clean@696cf166805894e7bbe6a02cf0cd15c4bbffdb9d (run27 driver and binding, rebased onto 0019)",
+   "evidence": "OFFLINE"
   }
  ]
 }

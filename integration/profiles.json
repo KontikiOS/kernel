@@ -108,6 +108,13 @@
    "status": "OFFLINE",
    "symbols": ["edt_ft5x06_ts_driver"]
   },
+  "touchscreen-k2": {
+   "summary": "FT5436 with the shared 3.3 V board rail, verified reset sequence and full-frame multitouch handling.",
+   "requires": ["touchscreen"],
+   "dt": ["frag-touchscreen-k2"],
+   "patch_groups": ["touchscreen-k2"],
+   "status": "OFFLINE"
+  },
   "touchscreen-legacy": {
    "owns_nodes": ["touchscreen@08"],
    "summary": "Base FT5436 driver without the later chip-id patch (ab98bf1 baseline for the l11-only experiment).",
@@ -273,12 +280,12 @@
    "features": ["peripherals", "emmc-ro"]
   },
   "experimental-touchscreen": {
-   "summary": "peripherals + FT5436 touchscreen. No storage.",
+   "summary": "peripherals + FT5436 touchscreen with its board rail. No storage.",
    "status": "EXPERIMENTAL",
-   "features": ["touchscreen"]
+   "features": ["touchscreen-k2"]
   },
   "diag-touchscreen": {
-   "summary": "experimental-touchscreen + enhanced FT5436 diagnostic (0015+0016), l11 1.80 V. Enhanced variant; do not boot without review. No storage.",
+   "summary": "Historical FT5436 diagnostic with the old power sequence (0019+0020), l11 1.80 V. Do not boot without review. No storage.",
    "status": "EXPERIMENTAL",
    "features": ["touchscreen-diag"]
   },

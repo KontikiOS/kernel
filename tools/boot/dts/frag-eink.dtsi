@@ -13,25 +13,13 @@
 //   - no onyx,expected-vcom-dvr property: the panel driver can never arm the
 //     MAX17135 high-voltage rails in this profile (see panel-onyx-k2-link.c);
 //   - no qcom,cmd-rgb-swap-grb: wire byte order is a low-voltage stage check;
-//   - no rail here is always-on/boot-on; onyx-vsys has no consumer until the
-//     link driver asks for vddio during a modeset.
+//   - no rail here is always-on/boot-on; the link votes for vddio during a modeset.
 #include <dt-bindings/gpio/gpio.h>
 #include "rail-onyx-vsys.dtsi"
 #include "bus-blsp-i2c8.dtsi"
 #define KONTIKI2_RAIL_EINK
 #define KONTIKI2_RAIL_EINK_DSI
-/ {
-	epd_vddio: regulator-epd-vddio {
-		compatible = "regulator-fixed";
-		regulator-name = "epd_vddio";
-		regulator-min-microvolt = <3300000>;
-		regulator-max-microvolt = <3300000>;
-		vin-supply = <&onyx_vsys>;
-		gpio = <&tlmm 35 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-		startup-delay-us = <3000>;
-	};
-};
+#include "rail-epd-vddio.dtsi"
 &tlmm {
 	eink_default: eink-default-state {
 		pins = "gpio35", "gpio42", "gpio43", "gpio45", "gpio52", "gpio55",

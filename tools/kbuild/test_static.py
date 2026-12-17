@@ -179,6 +179,15 @@ class TestPatchSeries(unittest.TestCase):
         for f in files:
             self.assertNotRegex(f, 'touchscreen|power-supply|pd-mapper|wcn3990|gcc-sdm660|ASoC|adsp|k2-eink|rgb-swap')
 
+    def test_clean_touchscreen_patch_does_not_change_diagnostic_profiles(self):
+        selected = [n for n, plan in PLANS.items() if any(
+            p['file'] == '0024-touchscreen-ft5436-k2-power-frames.patch'
+            for p in patchset.select(plan.patch_groups))]
+        self.assertEqual(selected, ['experimental-touchscreen'])
+        self.assertEqual([n for n, plan in PLANS.items() if 'frag-touchscreen-k2' in plan.dt_fragments],
+                         selected)
+        self.assertIn('touchscreen', PLANS['experimental-touchscreen'].features)
+
     def test_mmc_guard_patch_keeps_its_fail_closed_primitives(self):
         txt = (patchset.PATCH_DIR / '0004-mmc-add-fail-closed-read-only-guard.patch').read_text()
         for needle in ('IS_ENABLED(CONFIG_MMC_RO_GUARD_LOCKED) || READ_ONCE(mmc_ro_guard)',

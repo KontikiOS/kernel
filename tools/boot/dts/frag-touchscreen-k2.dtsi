@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "rail-epd-vddio.dtsi"
+
+&ts_default {
+	/delete-property/ pins;
+	/delete-property/ function;
+	/delete-property/ drive-strength;
+	/delete-property/ bias-pull-up;
+
+	control-pins {
+		pins = "gpio61", "gpio62", "gpio66";
+		function = "gpio";
+		drive-strength = <4>;
+		bias-pull-up;
+	};
+
+	/* The controller owns INT during power-up, before request_irq(). */
+	irq-pins {
+		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <4>;
+		bias-pull-up;
+		output-disable;
+	};
+};
+
+&blsp_i2c4 {
+	touchscreen@08 {
+		vddio-supply = <&epd_vddio>;
+	};
+};
