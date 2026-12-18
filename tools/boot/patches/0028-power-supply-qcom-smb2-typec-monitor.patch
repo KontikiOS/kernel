@@ -1,0 +1,174 @@
+From: KontikiOS contributors <kontikios@example.invalid>
+Subject: [PATCH] power: supply: qcom: smb2: read-only Type-C status and online VBUS gating
+
+In monitor-only mode:
+- Gate USB_IN RRADC voltage_now/current_now reads on usb_online instead of
+  status == CHARGING so VBUS (~5 V) and input current stay visible when
+  attached at Full or Not charging.
+- Expose a strictly read-only debugfs file (<dev>/typec_status, mode 0444)
+  reporting POWER_PATH_STATUS, APSD_STATUS/RESULT, ICL_STATUS, INT_RT_STS,
+  BATTERY_CHARGER_STATUS_1/2, and TYPE_C_STATUS_1..5 decoded capabilities
+  (RdStd/Rd1.5A/Rd3.0A, CC attach/orientation, VBUS error, legacy cable,
+  VCONN overcurrent).
+
+Zero register writes are added; active charging stays compiled out.
+
+Signed-off-by: KontikiOS contributors <kontikios@example.invalid>
+---
+--- a/drivers/power/supply/qcom_pmi8998_charger.c
++++ b/drivers/power/supply/qcom_pmi8998_charger.c
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include <linux/bits.h>
++#include <linux/debugfs.h>
+ #include <linux/devm-helpers.h>
+ #include <linux/iio/consumer.h>
+ #include <linux/interrupt.h>
+@@ -20,6 +21,7 @@
+ #include <linux/of.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
++#include <linux/seq_file.h>
+ #include <linux/types.h>
+ #include <linux/workqueue.h>
+ 
+@@ -399,6 +401,7 @@
+ 	struct iio_channel *usb_in_v_chan;
+ 
+ 	struct power_supply *chg_psy;
++	struct dentry *debug_dir;
+ };
+ 
+ static enum power_supply_property smb2_properties[] = {
+@@ -607,9 +610,18 @@
+ static int smb2_get_iio_chan(struct smb2_chip *chip, struct iio_channel *chan,
+ 			     int *val)
+ {
+-	int rc;
++	int rc, usb_online = 0;
+ 	union power_supply_propval status;
+ 
++	if (chip->monitor_only) {
++		rc = smb2_get_prop_usb_online(chip, &usb_online);
++		if (rc < 0 || !usb_online) {
++			*val = 0;
++			return rc < 0 ? rc : 0;
++		}
++		goto read_chan;
++	}
++
+ 	rc = power_supply_get_property(chip->chg_psy, POWER_SUPPLY_PROP_STATUS,
+ 				       &status);
+ 	if (rc < 0 || status.intval != POWER_SUPPLY_STATUS_CHARGING) {
+@@ -617,6 +629,7 @@
+ 		return 0;
+ 	}
+ 
++read_chan:
+ 	if (IS_ERR(chan)) {
+ 		dev_err(chip->dev, "Failed to chan, err = %li", PTR_ERR(chan));
+ 		return PTR_ERR(chan);
+@@ -625,6 +638,93 @@
+ 	return iio_read_channel_processed(chan, val);
+ }
+ 
++static int smb2_typec_status_show(struct seq_file *s, void *unused)
++{
++	struct smb2_chip *chip = s->private;
++	unsigned int ppath = 0, apsd = 0, apsd_res = 0, icl = 0;
++	unsigned int int_rt = 0, chg1 = 0, chg2 = 0;
++	unsigned int tc[5] = { 0 };
++	const char *rd_mode = "none";
++	int i, rc;
++
++	rc = regmap_read(chip->regmap, chip->base + POWER_PATH_STATUS, &ppath);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + APSD_STATUS, &apsd);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + APSD_RESULT_STATUS, &apsd_res);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + ICL_STATUS, &icl);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + INT_RT_STS, &int_rt);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + BATTERY_CHARGER_STATUS_1, &chg1);
++	if (rc)
++		return rc;
++	rc = regmap_read(chip->regmap, chip->base + BATTERY_CHARGER_STATUS_2, &chg2);
++	if (rc)
++		return rc;
++	for (i = 0; i < 5; i++) {
++		rc = regmap_read(chip->regmap, chip->base + TYPE_C_STATUS_1 + i, &tc[i]);
++		if (rc)
++			return rc;
++	}
++
++	if (tc[0] & UFP_TYPEC_RD3P0_BIT)
++		rd_mode = "Rd3.0A";
++	else if (tc[0] & UFP_TYPEC_RD1P5_BIT)
++		rd_mode = "Rd1.5A";
++	else if (tc[0] & UFP_TYPEC_RDSTD_BIT)
++		rd_mode = "RdStd";
++	else if (tc[0] & UFP_TYPEC_OPEN_OPEN_BIT)
++		rd_mode = "open";
++
++	seq_printf(s, "power_path_status=0x%02x\n", ppath);
++	seq_printf(s, "apsd_status=0x%02x\n", apsd);
++	seq_printf(s, "apsd_result_status=0x%02x\n", apsd_res);
++	seq_printf(s, "icl_status_ua=%u\n", icl * CURRENT_SCALE_FACTOR);
++	seq_printf(s, "int_rt_sts=0x%02x\n", int_rt);
++	seq_printf(s, "chg_status_1=0x%02x\n", chg1);
++	seq_printf(s, "chg_status_2=0x%02x\n", chg2);
++	seq_printf(s, "typec_status_1=0x%02x\n", tc[0]);
++	seq_printf(s, "typec_status_2=0x%02x\n", tc[1]);
++	seq_printf(s, "typec_status_3=0x%02x\n", tc[2]);
++	seq_printf(s, "typec_status_4=0x%02x\n", tc[3]);
++	seq_printf(s, "typec_status_5=0x%02x\n", tc[4]);
++	seq_printf(s, "ufp_rd_mode=%s\n", rd_mode);
++	seq_printf(s, "cc_attached=%u\n", !!(tc[3] & CC_ATTACHED_BIT));
++	seq_printf(s, "cc_orientation=%u\n", !!(tc[3] & CC_ORIENTATION_BIT));
++	seq_printf(s, "vbus_status=%u\n", !!(tc[3] & TYPEC_VBUS_STATUS_BIT));
++	seq_printf(s, "vbus_error=%u\n", !!(tc[3] & TYPEC_VBUS_ERROR_STATUS_BIT));
++	seq_printf(s, "debounce_done=%u\n", !!(tc[3] & TYPEC_DEBOUNCE_DONE_STATUS_BIT));
++	seq_printf(s, "vconn_overcurr=%u\n", !!(tc[3] & TYPEC_VCONN_OVERCURR_STATUS_BIT));
++	seq_printf(s, "ufp_dfp_mode=%u\n", !!(tc[3] & UFP_DFP_MODE_STATUS_BIT));
++	seq_printf(s, "legacy_cable=%u\n", !!(tc[4] & TYPEC_LEGACY_CABLE_STATUS_BIT));
++	seq_printf(s, "noncomp_legacy_cable=%u\n", !!(tc[4] & TYPEC_NONCOMP_LEGACY_CABLE_STATUS_BIT));
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(smb2_typec_status);
++
++static void smb2_remove_debugfs(void *data)
++{
++	debugfs_remove_recursive(data);
++}
++
++static void smb2_init_debugfs(struct smb2_chip *chip)
++{
++	chip->debug_dir = debugfs_create_dir(dev_name(chip->dev), NULL);
++	if (IS_ERR_OR_NULL(chip->debug_dir))
++		return;
++	debugfs_create_file("typec_status", 0444, chip->debug_dir, chip,
++			    &smb2_typec_status_fops);
++	devm_add_action_or_reset(chip->dev, smb2_remove_debugfs,
++				 chip->debug_dir);
++}
++
+ static int smb2_get_prop_health(struct smb2_chip *chip, int *val)
+ {
+ 	int rc;
+@@ -1064,6 +1164,8 @@
+ 
+ 	platform_set_drvdata(pdev, chip);
+ 
++	smb2_init_debugfs(chip);
++
+ 	/*
+ 	 * No suspend/resume/shutdown hooks: monitor-only keeps no state
+ 	 * and writes nothing, so there is nothing to stop or restore; the

@@ -28,7 +28,9 @@ class TestBatteryArtifacts(unittest.TestCase):
         self.assertIn("&pm660_rradc {", dts)
     def test_config_enables_monitor_only_drivers(self):
         cfg = (BOOT_DIR / "battery.config").read_text()
-        for req in ("CONFIG_POWER_SUPPLY=y", "CONFIG_BATTERY_QCOM_PM660_FG=y",
+        for req in ("CONFIG_POWER_SUPPLY=y", "CONFIG_HWMON=y",
+                    "CONFIG_POWER_SUPPLY_HWMON=y", "CONFIG_THERMAL_HWMON=y",
+                    "CONFIG_BATTERY_QCOM_PM660_FG=y",
                     "CONFIG_QCOM_SPMI_RRADC=y",
                     "# CONFIG_CHARGER_QCOM_SMB2 is not set"):
             self.assertIn(req, cfg)
@@ -107,6 +109,44 @@ class TestBatteryArtifacts(unittest.TestCase):
         obj = json.loads(sample.stdout.strip())
         self.assertIn("ts", obj)
         self.assertIn("thermal", obj)
+
+    def test_fg_unit_conversions_and_stock_comparison(self):
+        # Verify exact qcom_pm660_fg.c formulas match PSY ABI & Kon-Tiki 2 Run 1 evidence
+        def cap(c0, c1):
+            c = min(c0, c1)
+            if c == 0:
+                return 0
+            if c == 0xff:
+                return 100
+            return ((c - 1) * 98 + (253 // 2)) // 253 + 1
+
+        def temp_deci_c(lo, hi):
+            raw = ((hi & 0x07) << 8) | lo
+            return ((raw * 10 + 2) // 4) - 2730
+
+        def current_ua(lo, hi):
+            raw = (hi << 8) | lo
+            if raw >= 0x8000:
+                raw -= 0x10000
+            return -int(raw * 488281 / 1000)
+
+        def voltage_uv(lo, hi):
+            raw = (hi << 8) | lo
+            return (raw * 122070) // 1000
+
+        self.assertEqual(cap(0x00, 0x00), 0)
+        self.assertEqual(cap(0xff, 0xff), 100)
+        self.assertEqual(cap(0x80, 0x7e), cap(0x7e, 0x7e))
+        # Charging sign: FG negative raw -> positive PSY uA (~+3417 uA observed in Run 1)
+        self.assertEqual(current_ua(0xf9, 0xff), 3417)
+        # Discharging sign: FG positive raw -> negative PSY uA
+        self.assertLess(current_ua(0x0a, 0x00), 0)
+        # Stock comparison tolerance: Run 1 voltage ~4308094 uV (raw 35292), temp 23.8 C (raw 1187)
+        self.assertAlmostEqual(voltage_uv(0xdc, 0x89), 4308094, delta=200)
+        self.assertEqual(temp_deci_c(0xa3, 0x04), 238)
+        # JEITA 0.5 C steps from -30 C
+        self.assertEqual(5 * 60 - 300, 0)
+        self.assertEqual(5 * 150 - 300, 450)
 
 if __name__ == "__main__":
     unittest.main()

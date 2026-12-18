@@ -50,12 +50,43 @@ class TestChargerArtifacts(unittest.TestCase):
         self.assertIn('&pm660_charger { status = "disabled"; };', board)
 
     def test_diag_readonly(self):
+        import os
+        import tempfile
         p = BOOT_DIR / "charger-diag.sh"
         res = subprocess.run(["sh", "-n", str(p)], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
         txt = p.read_text()
         self.assertNotRegex(txt, r">\s*/sys/")
         self.assertNotRegex(txt, r"\btee\b|\bdd\b")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            chg = root / "psy" / "pm660-charger"
+            chg.mkdir(parents=True)
+            for k, v in {
+                "type": "USB",
+                "online": "1",
+                "status": "Charging",
+                "health": "Good",
+                "usb_type": "Unknown [SDP] CDP DCP",
+                "current_max": "500000",
+                "voltage_now": "5117000",
+                "manufacturer": "Qualcomm",
+                "model_name": "pm660",
+            }.items():
+                (chg / k).write_text(v + "\n")
+            dbg = root / "dbg" / "pm660-charger"
+            dbg.mkdir(parents=True)
+            (dbg / "typec_status").write_text("ufp_rd_mode=RdStd\ncc_attached=1\nicl_status_ua=500000\n")
+            env = os.environ.copy()
+            env["KONTIKI_PSY_ROOT"] = str(root / "psy")
+            env["KONTIKI_DEBUG_ROOT"] = str(root / "dbg")
+            out = subprocess.check_output(["sh", str(p), "1", "1"], env=env, text=True)
+            obj = json.loads(out.strip())
+            self.assertEqual(obj["charger_psy"]["status"], "Charging")
+            self.assertEqual(obj["charger_psy"]["usb_type"], "Unknown [SDP] CDP DCP")
+            self.assertEqual(obj["charger_psy"]["current_max"], 500000)
+            self.assertEqual(obj["typec_status"]["ufp_rd_mode"], "RdStd")
+            self.assertEqual(obj["typec_status"]["cc_attached"], 1)
 
     def test_patch_monitor_structure(self):
         txt = PATCH.read_text()
@@ -74,11 +105,22 @@ class TestChargerArtifacts(unittest.TestCase):
         series = json.loads((BOOT_DIR / "patches" / "series.json").read_text())["patches"]
         entries = [p for p in series if "charger-monitor" in p["groups"]]
         self.assertEqual([p["file"] for p in entries],
-                         ["0014-power-supply-qcom-smb2-monitor.patch"])
-        # the patch must apply after the battery patch it builds on
+                         ["0014-power-supply-qcom-smb2-monitor.patch",
+                          "0028-power-supply-qcom-smb2-typec-monitor.patch"])
+        # the patches must apply in order after the battery patch they build on
         files = [p["file"] for p in series]
         self.assertLess(files.index("0006-power-supply-qcom-pm660-fg-monitor.patch"),
                         files.index("0014-power-supply-qcom-smb2-monitor.patch"))
+        self.assertLess(files.index("0014-power-supply-qcom-smb2-monitor.patch"),
+                        files.index("0028-power-supply-qcom-smb2-typec-monitor.patch"))
+
+    def test_typec_patch_has_no_writes(self):
+        p28 = (BOOT_DIR / "patches" / "0028-power-supply-qcom-smb2-typec-monitor.patch").read_text()
+        added = "\n".join(l[1:] for l in p28.splitlines() if l.startswith("+") and not l.startswith("+++"))
+        for forbidden in ("regmap_write", "regmap_update_bits", ".set_property", "debugfs_create_file(\"typec_status\", 06", "0644"):
+            self.assertNotIn(forbidden, added)
+        self.assertIn("0444", added)
+        self.assertIn("smb2_get_prop_usb_online", added)
 
 
 if __name__ == "__main__":

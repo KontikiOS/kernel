@@ -255,6 +255,15 @@
    ],
    "source": "glassine-linux commits 1b1b587ed594 + 20d8cd5ed302 (DELETE_KEY + SNOC disassoc TXBF)",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0028-power-supply-qcom-smb2-typec-monitor.patch",
+   "sha256": "f712f6af12223b55cc1e198a24ee34876e959e35d972b45a686f34d4ac9c6a2a",
+   "groups": [
+    "charger-monitor"
+   ],
+   "source": "feat/power-peripherals (monitor-only VBUS gating + read-only debugfs typec_status)",
+   "evidence": "OFFLINE"
   }
  ]
 }
