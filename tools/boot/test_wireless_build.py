@@ -25,6 +25,7 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
 
     def test_wireless_config_safety(self):
         cfg = (BOOT_DIR / "wireless.config").read_text()
+        self.assertIn("CONFIG_PACKET=y", cfg)
         self.assertIn("CONFIG_ATH10K_SNOC=y", cfg)
         # Real gates in 6.12: WLAN_VENDOR_ATH (ATH_CARDS no longer
         # exists) and MAC80211, which selects CRYPTO_LIB_ARC4 itself.
