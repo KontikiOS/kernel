@@ -189,7 +189,7 @@
    "checks": ["idle_retention_only"]
   },
   "wireless": {
-   "owns_nodes": ["remoteproc@4080000", "wifi@18800000", "bluetooth"],
+   "owns_nodes": ["remoteproc@4080000", "wifi@18800000", "bluetooth", "iommu@16c0000"],
    "summary": "WCN3990 Wi-Fi (ath10k_snoc) and Bluetooth (hci_qca) via the modem remoteproc.",
    "requires": ["peripherals"],
    "config": ["wireless.config"],

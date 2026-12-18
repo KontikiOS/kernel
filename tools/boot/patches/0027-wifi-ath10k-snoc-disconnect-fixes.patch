@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KontikiOS contributors <kontikios@example.invalid>
+Date: Fri, 18 Dec 2026 11:30:00 +0100
+Subject: [PATCH] wifi: ath10k: avoid WCN3990 SNOC disconnect/key timeouts and asserts
+
+Combine two upstream/glassine fixes required for clean disconnect and
+reconnect on WCN3990 SNOC:
+1) Only wait for install_key_done when command != DISABLE_KEY (DELETE_KEY
+   gets no firmware completion event, avoiding -110 timeout on deauth).
+2) Skip ath10k_mac_vif_recalc_txbf() on downed SNOC vdevs in
+   ath10k_bss_disassoc() (WCN3990 firmware asserts at err_qdi.c:459 on
+   disconnect/roam otherwise; TXBF is reconfigured on next assoc).
+
+Sources: glassine-linux commits 1b1b587ed594 and 20d8cd5ed302
+---
+ drivers/net/wireless/ath/ath10k/mac.c | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -315,9 +315,11 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	time_left = wait_for_completion_timeout(&ar->install_key_done, 3 * HZ);
+-	if (time_left == 0)
+-		return -ETIMEDOUT;
++	if (cmd != DISABLE_KEY) {
++		time_left = wait_for_completion_timeout(&ar->install_key_done, 3 * HZ);
++		if (time_left == 0)
++			return -ETIMEDOUT;
++	}
+ 
+ 	return 0;
+ }
+@@ -3176,11 +3178,17 @@
+ 
+ 	arvif->def_wep_key_idx = -1;
+ 
+-	ret = ath10k_mac_vif_recalc_txbf(ar, vif, vht_cap);
+-	if (ret) {
+-		ath10k_warn(ar, "failed to recalc txbf for vdev %i: %d\n",
+-			    arvif->vdev_id, ret);
+-		return;
++	/*
++	 * WCN3990 firmware on SDM660/SDM636 asserts on err_qdi.c:459 when
++	 * TXBF is set on a downed vdev at disconnect/roam. Next assoc sets it.
++	 */
++	if (ar->hif.bus != ATH10K_BUS_SNOC) {
++		ret = ath10k_mac_vif_recalc_txbf(ar, vif, vht_cap);
++		if (ret) {
++			ath10k_warn(ar, "failed to recalc txbf for vdev %i: %d\n",
++				    arvif->vdev_id, ret);
++			return;
++		}
+ 	}
+ 
+ 	arvif->is_up = false;

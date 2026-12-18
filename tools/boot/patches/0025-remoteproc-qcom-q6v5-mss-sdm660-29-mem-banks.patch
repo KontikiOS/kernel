@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alexey Minnekhanov <alexeymin@minlexx.ru>
+Date: Fri, 9 Oct 2026 04:16:20 +0300
+Subject: [PATCH] remoteproc: qcom: q6v5-mss: Fix memory banks count for SDM660
+
+As per downstream driver, SDM660's MSS version QDSP6v62 1.5 has 29
+banks, not 28. Leaving something unpowered can lead to unexpected
+crashes. Fix it.
+
+Source: glassine-linux commit 301e625d16b9
+Signed-off-by: Alexey Minnekhanov <alexeymin@minlexx.ru>
+---
+ drivers/remoteproc/qcom_q6v5_mss.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/remoteproc/qcom_q6v5_mss.c b/drivers/remoteproc/qcom_q6v5_mss.c
+index 111111111111..222222222222 100644
+--- a/drivers/remoteproc/qcom_q6v5_mss.c
++++ b/drivers/remoteproc/qcom_q6v5_mss.c
+@@ -774,7 +774,8 @@
+ 			} else {
+ 				/* MSS_MSM8998, MSS_SDM660 */
+ 				mem_pwr_ctl = QDSP6V6SS_MEM_PWR_CTL;
+-				i = 28;
++				/* SDM660 QDSP6v62 1.5 has one additional memory bank */
++				i = qproc->version == MSS_SDM660 ? 29 : 28;
+ 			}
+ 			val = readl(qproc->reg_base + mem_pwr_ctl);
+ 			for (; i >= 0; i--) {

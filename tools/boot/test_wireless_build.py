@@ -51,7 +51,7 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
     def test_patches_exist_and_diag_shell_syntax(self):
         import json
         series = json.loads((BOOT_DIR / "patches" / "series.json").read_text())["patches"]
-        self.assertEqual(len([p for p in series if "wireless" in p["groups"]]), 2)
+        self.assertEqual(len([p for p in series if "wireless" in p["groups"]]), 5)
         diag = BOOT_DIR / "wireless-diag.sh"
         res = subprocess.run(["sh", "-n", str(diag)], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)

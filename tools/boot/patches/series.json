@@ -228,6 +228,33 @@
    "groups": ["touchscreen-k2"],
    "source": "fix/ft5436-clean@696cf166805894e7bbe6a02cf0cd15c4bbffdb9d (run27 driver and binding, rebased onto 0019)",
    "evidence": "OFFLINE"
+  },
+  {
+   "file": "0025-remoteproc-qcom-q6v5-mss-sdm660-29-mem-banks.patch",
+   "sha256": "08802f029cf9c9a37a011bc2297bf0a65353fbd128f617d03f67d1bfa5d1be9f",
+   "groups": [
+    "wireless"
+   ],
+   "source": "glassine-linux commit 301e625d16b9 (SDM660 QDSP6v62 1.5 has 29 memory banks)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0026-wifi-ath10k-reclaim-msa-region.patch",
+   "sha256": "131c9bf3095481990f94018f5cbf0ee3009b22b6dd5229e666b0bbd4941725b0",
+   "groups": [
+    "wireless"
+   ],
+   "source": "glassine-linux commit f4f0467b4946 (reclaim MSA permission on rebind)",
+   "evidence": "OFFLINE"
+  },
+  {
+   "file": "0027-wifi-ath10k-snoc-disconnect-fixes.patch",
+   "sha256": "95fbb265b67e0e75700907bdbe2063a23c0a26c3614556f8f292717fc721a7dd",
+   "groups": [
+    "wireless"
+   ],
+   "source": "glassine-linux commits 1b1b587ed594 + 20d8cd5ed302 (DELETE_KEY + SNOC disassoc TXBF)",
+   "evidence": "OFFLINE"
   }
  ]
 }

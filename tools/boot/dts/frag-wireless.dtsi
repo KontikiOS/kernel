@@ -15,6 +15,11 @@
 	status = "okay";
 };
 
+/* Enable A2NOC SMMU for WCN3990 Wi-Fi MSA DMA/CE IOMMU stream mappings. */
+&anoc2_smmu {
+	status = "okay";
+};
+
 /* WCN3990 Wi-Fi over SNOC (ath10k_snoc); board-specific BDF under onyx_kontiki2/. */
 &wifi {
 	vdd-0.8-cx-mx-supply = <&vreg_l5a_0p848>;

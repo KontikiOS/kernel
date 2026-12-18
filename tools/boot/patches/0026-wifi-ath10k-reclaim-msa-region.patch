@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Moritz=20Mei=C3=9Felbach?= <moritz@glassine.org>
+Date: Sun, 15 Nov 2026 16:35:14 +0100
+Subject: [PATCH] wifi: ath10k: reclaim an MSA region left assigned by an earlier bind
+
+Unbinding ath10k_snoc releases the QMI handle before a server exit can
+hand the MSA region back to HLOS. The next bind then asks the secure
+world to assign the region from HLOS, which fails with -EINVAL because
+the modem and WLAN still own it, and the board data download fails.
+
+On -EINVAL, hand the region back to HLOS and map it again.
+
+Source: glassine-linux commit f4f0467b4946
+Signed-off-by: Moritz Meisselbach <moritz@glassine.org>
+---
+ drivers/net/wireless/ath/ath10k/qmi.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath10k/qmi.c b/drivers/net/wireless/ath/ath10k/qmi.c
+index 111111111111..222222222222 100644
+--- a/drivers/net/wireless/ath/ath10k/qmi.c
++++ b/drivers/net/wireless/ath/ath10k/qmi.c
+@@ -95,6 +95,18 @@
+ 
+ 	for (i = 0; i < qmi->nr_mem_region; i++) {
+ 		ret = ath10k_qmi_map_msa_permission(qmi, &qmi->mem_region[i]);
++		/*
++		 * Unbinding the driver releases the QMI handle before a
++		 * server exit can hand the MSA region back to HLOS, so the
++		 * next bind finds it still owned by the modem and WLAN.
++		 * Take it back and map it again.
++		 */
++		if (ret == -EINVAL) {
++			ath10k_warn(qmi->ar, "msa region %d still assigned, reclaiming it\n", i);
++			ret = ath10k_qmi_unmap_msa_permission(qmi, &qmi->mem_region[i]);
++			if (!ret)
++				ret = ath10k_qmi_map_msa_permission(qmi, &qmi->mem_region[i]);
++		}
+ 		if (ret)
+ 			goto err_unmap;
+ 	}
