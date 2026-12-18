@@ -17,6 +17,7 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
         dts = (BOOT_DIR / "dts" / "frag-wireless.dtsi").read_text()
         self.assertIn("#define KONTIKI2_RAIL_WIRELESS", dts)
         self.assertIn("&remoteproc_mss {", dts)
+        self.assertIn("&anoc2_smmu {", dts)
         self.assertIn("&wifi {", dts)
         self.assertIn('compatible = "qcom,wcn3990-bt";', dts)
         self.assertIn('firmware-name = "onyx_kontiki2";', dts)
@@ -43,6 +44,8 @@ class TestWirelessBringupArtifacts(unittest.TestCase):
         self.assertIn("CONFIG_UHID=y", cfg)
         self.assertIn("CONFIG_QCOM_PD_MAPPER=y", cfg)
         self.assertIn("CONFIG_QCOM_Q6V5_MSS=y", cfg)
+        self.assertIn("CONFIG_QCOM_SOCINFO=y", cfg)
+        self.assertIn("CONFIG_CRYPTO_DES=y", cfg)
         self.assertIn("CONFIG_IOMMU_SUPPORT=y", cfg)
         self.assertIn("# CONFIG_SERIAL_MSM_CONSOLE is not set", cfg)
         for forbidden in ("CONFIG_BLOCK=y", "CONFIG_MMC=y", "CONFIG_DRM=y", "CONFIG_FB=y"):
