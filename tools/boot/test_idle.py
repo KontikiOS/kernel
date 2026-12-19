@@ -25,6 +25,10 @@ class TestIdleArtifacts(unittest.TestCase):
                     "# CONFIG_ARM_PSCI_CPUIDLE_DOMAIN is not set",
                     "CONFIG_NO_HZ_IDLE=y", "CONFIG_PM_DEBUG=y",
                     "CONFIG_RTC_CLASS=y", "CONFIG_RTC_DRV_PM8XXX=y",
+                    "CONFIG_RTC_INTF_SYSFS=y", "CONFIG_RTC_INTF_PROC=y",
+                    "CONFIG_RTC_INTF_DEV=y",
+                    "# CONFIG_RTC_HCTOSYS is not set",
+                    "# CONFIG_RTC_SYSTOHC is not set",
                     "# CONFIG_SUSPEND is not set",
                     "# CONFIG_PM_AUTOSLEEP is not set"):
             self.assertIn(req, cfg)

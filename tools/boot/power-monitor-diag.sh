@@ -18,6 +18,7 @@ PROC_IRQ=${KONTIKI_PROC_INTERRUPTS:-/proc/interrupts}
 
 jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 jval() {
+  [ -r "$1" ] || { printf 'null'; return; }
   raw=$(tr -d '\n' < "$1" 2>/dev/null || true)
   [ -n "$raw" ] || { printf 'null'; return; }
   case "$raw" in

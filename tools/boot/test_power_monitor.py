@@ -90,6 +90,16 @@ class TestPowerMonitorDiag(unittest.TestCase):
             self.assertEqual(obj["rtc"]["rtc0"]["since_epoch"], 1797597296)
             self.assertEqual(len(obj["pmic_irqs"]), 2)
 
+            # Missing RTC attributes must emit null with zero stderr noise (BusyBox sh).
+            for f in ("name", "time", "date", "since_epoch", "wakealarm", "alarm_time"):
+                (rtc / f).unlink()
+            res = subprocess.run(["sh", str(p), "1", "1"], env=env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stderr, "")
+            obj2 = json.loads(res.stdout.strip())
+            self.assertIsNone(obj2["rtc"]["rtc0"]["since_epoch"])
+            self.assertIsNone(obj2["rtc"]["rtc0"]["date"])
+
 
 if __name__ == "__main__":
     unittest.main()

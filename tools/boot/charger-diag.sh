@@ -14,6 +14,7 @@ DEBUG_ROOT=${KONTIKI_DEBUG_ROOT:-/sys/kernel/debug}
 readf() { cat "$1" 2>/dev/null || echo ""; }
 jstr() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 jval() {
+  [ -r "$1" ] || { printf 'null'; return; }
   raw=$(tr -d '\n' < "$1" 2>/dev/null || true)
   [ -n "$raw" ] || { printf 'null'; return; }
   case "$raw" in

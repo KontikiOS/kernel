@@ -14,7 +14,7 @@ Monitor-only RAM validation plan for ONYX BOOX Kon-Tiki 2 (`SDM636`, `PM660` + `
 |---|---|---|---|
 | `experimental-battery` | `a1ee50d3899be11f70e9e2d9847ff682995528cb6f7a673a3ca5da9bf1c9b5c0` | `qcom_pm660_fg` (read-only) + `pm660_rradc` + `hwmon` (`POWER_SUPPLY_HWMON`, `THERMAL_HWMON`) | Zero probe writes; SMB2 charger disabled |
 | `charging-monitor` | `b93852f0ded35a5cdc41ea7252ee43298d24c4ef390ca0cb6d7c51d0ad61c9ef` | `experimental-battery` + `qcom_pmi8998_charger` (`qcom,monitor-only`) + patch `0028` (`typec_status`, online VBUS gating) | Zero charging/ICL/APSD/watchdog writes; `set_property = NULL` |
-| `idle-safe` | `b1fce77d79088fd02f256dd8a18495743f75f4b7f0c2e730bdc794e3b757a492` | `experimental-battery` + retention-only PSCI cpuidle (`0x40000002`) + `pm8xxx_rtc` (`rtc@6000`) | No deep idle, no suspend, no `allow-set-time` (read-only RTC) |
+| `idle-safe` | `d3b0eb11217786ad9804b0fe9b4c621ad30a341b79f234fc14f7f4436afa9f9d` | `experimental-battery` + retention-only PSCI cpuidle (`0x40000002`) + `pm8xxx_rtc` (`rtc@6000`, `RTC_INTF_SYSFS/PROC/DEV=y`) | No deep idle, no suspend, no `allow-set-time`, no `HCTOSYS`/`SYSTOHC` |
 
 ## Pre-Flight (Stock Android Baseline)
 
